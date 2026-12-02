@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}品項主檔{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>品項主檔</h1><span class="muted">溫層 × 品類，資料來自 品項主檔.xlsx</span></div>
+{% for storage, cats in groups %}
+<h2>{{ storage }} <small class="muted">{{ cats.values()|map('length')|sum }} 項</small></h2>
+<table class="tbl">
+  <tr><th>品類</th><th>品號</th><th>品名</th><th>供應商</th><th>單位</th><th>箱入數</th><th>批發價</th><th>最低訂購量（箱）</th><th>保存天數</th></tr>
+  {% for cat, ps in cats.items() %}{% for p in ps %}
+  <tr>{% if loop.first %}<td rowspan="{{ ps|length }}"><b>{{ cat }}</b><br><small class="muted">{{ ps|length }} 項</small></td>{% endif %}
+    <td>{{ p.id }}</td><td>{{ p.name }}</td><td>{{ short(p.supplier) }}</td><td>{{ p.unit }}</td><td>{{ p.case_qty }}</td>
+    <td>{{ '%.0f' % p.wholesale if p.wholesale else '—' }}</td><td>{{ p.moq }}</td><td>{{ p.shelf_days }}</td></tr>
+  {% endfor %}{% endfor %}
+</table>
+{% endfor %}
+{% endblock %}

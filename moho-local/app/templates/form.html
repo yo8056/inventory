@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}手機表單 · {{ cust.name }}{% endblock %}
+{% block mainclass %}formpage{% endblock %}
+{% block content %}
+<div class="devbar">開發模式：切換客戶身分（正式版用 LINE 登入綁定）
+  <select onchange="location.href='/form?c='+this.value">{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == cust.id }}>{{ c.name }}</option>{% endfor %}</select>
+</div>
+<div class="mobile">
+  <div class="m-head">睦和素食商行・下單<small>{{ cust.name }}</small></div>
+  <div class="m-body">
+    <label>商品</label>
+    <div class="picker">
+      <input id="q" placeholder="點一下看清單，或打字搜尋（例：香）" autocomplete="off">
+      <div id="list" class="plist" hidden></div>
+    </div>
+    <div id="chosen" class="chosen" hidden>
+      <div><b id="cname"></b></div>
+      <label>供應商</label><select id="sup"></select>
+      <label>數量</label><div class="row"><input id="qty" type="number" min="1" value="1" class="num"><span id="unit"></span></div>
+      <button type="button" class="btn primary wide" id="add">加入清單</button>
+    </div>
+    <form method="post" action="/form" id="orderform">
+      <input type="hidden" name="c" value="{{ cust.id }}">
+      <h3>這次要訂</h3>
+      <ul id="cart" class="cart"><li class="muted">還沒有商品</li></ul>
+      <label>取貨日</label><input type="date" name="pickup" required>
+      <button class="btn primary wide big">送出（等何小姐確認）</button>
+    </form>
+  </div>
+</div>
+<p class="hint center">規格書 6.2：只比對主檔品名、不設別名；先比「包含」，沒有結果再逐字比對（一半以上的字相符）。</p>
+{% endblock %}
+{% block scripts %}
+<script>
+const DATA = {{ data|tojson }};
+const norm = s => s.normalize('NFKC').replace(/\s+/g, '');
+const q = document.getElementById('q'), list = document.getElementById('list');
+let composing = false, timer = null, current = null;
+
+function render(items, hint) {
+  list.innerHTML = '';
+  if (hint) list.insertAdjacentHTML('beforeend', `<div class="phint">${hint}</div>`);
+  if (!items.length) { list.insertAdjacentHTML('beforeend', '<div class="phint">找不到相符商品，可以點空白處依分類瀏覽</div>'); }
+  let group = null;
+  items.slice(0, 60).forEach(it => {
+    const g = it._group || '';
+    if (g && g !== group) { group = g; list.insertAdjacentHTML('beforeend', `<div class="pgroup">${g}</div>`); }
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pitem';
+    b.textContent = it.name; b.onclick = () => choose(it); list.appendChild(b);
+  });
+  list.hidden = false;
+}
+function browse() {
+  const freq = DATA.filter(d => d.frequent).map(d => ({...d, _group: '常買／最近買'}));
+  const rest = [...DATA].sort((a, b) => a.category.localeCompare(b.category)).map(d => ({...d, _group: d.category}));
+  render([...freq, ...rest]);
+}
+function search() {
+  const t = norm(q.value);
+  if (!t) return browse();
+  let hits = DATA.filter(d => norm(d.name).includes(t));
+  hits.sort((a, b) => (norm(b.name).startsWith(t) - norm(a.name).startsWith(t)) || (b.frequent - a.frequent));
+  if (hits.length) return render(hits);
+  const need = Math.ceil(t.length / 2);
+  const fuzzy = DATA.filter(d => [...t].filter(ch => d.name.includes(ch)).length >= need);
+  render(fuzzy, fuzzy.length ? '您是不是要找：' : '');
+}
+q.addEventListener('focus', () => q.value ? search() : browse());
+q.addEventListener('compositionstart', () => composing = true);
+q.addEventListener('compositionend', () => { composing = false; search(); });
+q.addEventListener('input', () => { if (composing) return; clearTimeout(timer); timer = setTimeout(search, 200); });
+document.addEventListener('click', e => { if (!e.target.closest('.picker')) list.hidden = true; });
+
+function choose(it) {
+  current = it; list.hidden = true; q.value = it.name;
+  document.getElementById('chosen').hidden = false;
+  document.getElementById('cname').textContent = it.name;
+  const sup = document.getElementById('sup'); sup.innerHTML = '';
+  if (!it.default && it.suppliers.length > 1) sup.insertAdjacentHTML('beforeend', '<option value="">請選擇</option>');
+  it.suppliers.forEach(s => sup.insertAdjacentHTML('beforeend', `<option value="${s.id}" ${s.id === it.default ? 'selected' : ''}>${s.label}</option>`));
+  document.getElementById('unit').textContent = it.suppliers[0].unit;
+}
+const cart = new Map();
+document.getElementById('add').onclick = () => {
+  const pid = document.getElementById('sup').value, qty = parseInt(document.getElementById('qty').value, 10);
+  if (!pid) { alert('請選擇供應商'); return; }
+  if (!(qty > 0)) { alert('數量要是正整數'); return; }
+  const s = current.suppliers.find(x => x.id === pid);
+  const prev = cart.get(pid);
+  cart.set(pid, {name: current.name, sup: s.label, unit: s.unit, qty: (prev ? prev.qty : 0) + qty});
+  drawCart(); q.value = ''; q.focus();
+};
+function drawCart() {
+  const ul = document.getElementById('cart'); ul.innerHTML = '';
+  if (!cart.size) { ul.innerHTML = '<li class="muted">還沒有商品</li>'; return; }
+  cart.forEach((v, pid) => {
+    ul.insertAdjacentHTML('beforeend', `<li>${v.name}（${v.sup}） ${v.qty} ${v.unit}
+      <input type="hidden" name="pid" value="${pid}"><input type="hidden" name="qty" value="${v.qty}">
+      <button type="button" class="x" data-pid="${pid}">×</button></li>`);
+  });
+  ul.querySelectorAll('.x').forEach(b => b.onclick = () => { cart.delete(b.dataset.pid); drawCart(); });
+}
+</script>
+{% endblock %}

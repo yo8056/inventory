@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}睦和素食商行 本機開發版{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script>if (window.top !== window.self) document.documentElement.classList.add('embedded');</script>
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+<header class="topbar">
+  <a class="brand" href="/">睦和素食商行<span>本機開發版</span></a>
+  <nav>
+    <a href="/studio">雙視窗</a>
+    <a href="/sim">LINE 模擬器</a>
+    <a href="/drafts">訂單草稿{% if open_drafts %}<b class="count">{{ open_drafts }}</b>{% endif %}</a>
+    <a href="/orders">訂單</a>
+    <a href="/notifications">通知中心{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
+    <a href="/customers">客戶與寫法</a>
+    <a href="/items">品項主檔</a>
+    <a href="/form">手機表單</a>
+    <a href="/dev">開發者</a>
+  </nav>
+  <div class="sys">
+    <span title="系統日期（開發者面板可改）">📅 {{ today }}</span>
+    <span title="LLM 提供者">🤖 {{ 'claude -p' if provider == 'claude_cli' else '規則版（mock）' }}{% if provider == 'claude_cli' and model %}·{{ model }}{% endif %}</span>
+    <span title="語音轉文字">🎙 {{ 'Whisper' if stt_provider == 'whisper' else '模擬辨識' }}</span>
+  </div>
+</header>
+<main class="{% block mainclass %}page{% endblock %}">
+  {% if err %}<div class="flash err">⚠ {{ err }}</div>{% endif %}
+  {% if msg %}<div class="flash ok">✓ {{ msg }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<script src="/static/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

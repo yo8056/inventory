@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}訂單 {{ o.id }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1><a href="/orders" class="muted">訂單</a> / {{ o.id }}</h1>
+  <div class="headtags"><span class="tag">{{ o.customer }}</span><span class="tag">取貨 {{ fmt_date(o.pickup_date) }}</span>
+    <span class="tag">{{ o.delivery }}</span><span class="tag">{{ o.source }}</span>
+    {% if o.draft_id %}<a class="tag" href="/drafts/{{ o.draft_id }}">草稿 #{{ o.draft_id }}</a>{% endif %}</div></div>
+<table class="tbl">
+  <tr><th>品號</th><th>品名</th><th>供應商</th><th>數量</th><th>批發價</th><th>小計</th></tr>
+  {% set ns = namespace(total=0) %}
+  {% for l in lines %}{% set sub = (l.wholesale or 0) * l.qty %}{% set ns.total = ns.total + sub %}
+  <tr><td>{{ l.product_id }}</td><td>{{ l.name }}</td><td>{{ short(l.supplier or '') }}</td><td>{{ l.qty }} {{ l.unit }}</td>
+    <td>{{ '%.0f' % (l.wholesale or 0) }}</td><td>{{ '{:,.0f}'.format(sub) }}</td></tr>{% endfor %}
+  <tr><td colspan="5" class="right"><b>批發價小計</b></td><td><b>NT$ {{ '{:,.0f}'.format(ns.total) }}</b></td></tr>
+</table>
+<p class="hint">折扣（規格書 6.4）在本機版尚未實作。</p>
+{% endblock %}

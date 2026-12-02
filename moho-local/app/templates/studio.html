@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block mainclass %}studio{% endblock %}
+{% block content %}
+<div class="studio-pane left">
+  <div class="pane-title">客戶的 LINE（模擬器）</div>
+  <iframe id="simframe" src="/sim?c={{ c }}"></iframe>
+</div>
+<div class="studio-pane right">
+  <div class="pane-tabs" id="tabs">
+    <a data-src="/drafts" class="on">訂單草稿</a>
+    <a data-src="/notifications">通知中心</a>
+    <a data-src="/orders">訂單</a>
+    <a data-src="/customers">客戶與寫法</a>
+    <a data-src="/dev">開發者</a>
+  </div>
+  <iframe id="workframe" src="/drafts"></iframe>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('#tabs a').forEach(a => a.addEventListener('click', () => {
+  document.querySelectorAll('#tabs a').forEach(x => x.classList.remove('on'));
+  a.classList.add('on');
+  document.getElementById('workframe').src = a.dataset.src;
+}));
+</script>
+{% endblock %}

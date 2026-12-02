@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>接單流程體驗台</h1>
+  <p>依《功能規格書 v2》第 6 章與《本機開發版規劃》做的本機服務。客戶照舊在 LINE 傳文字或語音，AI 從對話整理成訂單草稿，
+     程式檢核、正規化錯字、向客戶確認，最後由何小姐核准成立。</p>
+  <div class="hero-actions">
+    <a class="btn primary big" href="/studio">開啟雙視窗：左邊當客戶、右邊當何小姐 →</a>
+  </div>
+</section>
+
+<section class="grid3">
+  <div class="card">
+    <h3>① 當客戶傳訊息</h3>
+    <p>在 <a href="/sim">LINE 模擬器</a> 選一位客戶，打字、傳貼圖、錄音，或按「教學情境」一鍵送出教學資料裡的訊息。
+       也可以匯入某一天的 LINE 訊息匯出。</p>
+  </div>
+  <div class="card">
+    <h3>② 等 AI 整理</h3>
+    <p>客戶停止傳訊一段時間後（開發者面板可調，規格預設 3 分鐘），系統把這段對話交給
+       <code>claude -p</code>（或離線的規則版）。也可以按「立即整理」。</p>
+  </div>
+  <div class="card">
+    <h3>③ 當何小姐確認</h3>
+    <p>在 <a href="/drafts">訂單草稿</a> 看原文與草稿並排、正規化等級、待問項目；按「送出確認」把確認訊息推給客戶，
+       客戶按鈕回覆後再核准成立。</p>
+  </div>
+</section>
+
+<h2>教學情境</h2>
+<table class="tbl">
+  <tr><th>情境</th><th>客戶</th><th>可以看到</th><th></th></tr>
+  {% for key, sc in scenarios.items() %}
+  <tr><td><b>{{ sc.title }}</b></td><td>{{ sc.customer }}</td><td>{{ sc.shows }}</td>
+      <td><form method="post" action="/sim/scenario"><input type="hidden" name="key" value="{{ key }}">
+          <button class="btn small">送出</button></form></td></tr>
+  {% endfor %}
+</table>
+
+<h2>這一版有什麼、沒有什麼</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>有</h3>
+    <ul>
+      <li>訊息收件匣、對話分段（補單併入、追加草稿）</li>
+      <li><code>claude -p</code> 萃取（JSON Schema 限定格式、不給工具），以及規則版 mock</li>
+      <li>程式檢核：出處、數量、日期換算、素三牲、跟上次一樣、改價要求</li>
+      <li>品項正規化等級 0–4、同音字比對、客戶寫法對應表</li>
+      <li>確認訊息（按鈕簽章、版次失效）、語音辨識文字回覆</li>
+      <li>核准成立、動作結果卡、通知中心、手機表單</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>還沒有</h3>
+    <ul>
+      <li>庫存、冷凍庫、需求預估、補貨建議、採購信、晨報（規格書第 8–15 章）</li>
+      <li>真的 LINE 官方帳號 webhook、LIFF 登入（目前用模擬器代替）</li>
+      <li>Supabase；本機版先用 SQLite（<code>moho-local/var/moho.db</code>）</li>
+    </ul>
+  </div>
+</div>
+{% endblock %}

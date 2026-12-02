@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}草稿 #{{ d.id }} · {{ d.customer }}{% endblock %}
+{% block content %}
+<div data-watch="/drafts/{{ d.id }}/state"></div>
+<div class="pagehead">
+  <h1><a href="/drafts" class="muted">訂單草稿</a> / #{{ d.id }} {{ d.customer }}</h1>
+  <div class="headtags">
+    <span class="status s-{{ d.status }}">{{ d.status }}</span>
+    <span class="tag">第 {{ d.version }} 版</span>
+    <span class="tag">{{ 'LINE 對話' if d.source == 'line' else '手機表單' }}</span>
+    {% if d.ai_status == 'ok' %}<span class="tag">claude -p 整理</span>{% elif d.ai_status == 'mock' %}<span class="tag">規則版整理</span>{% elif d.ai_status == 'failed' %}<span class="tag red">AI 失敗</span>{% endif %}
+    {% if d.order_id %}<a class="tag green" href="/orders/{{ d.order_id }}">訂單 {{ d.order_id }}</a>{% endif %}
+    <span class="tag busy js-busy" {% if not busy %}hidden{% endif %}>🤖 AI 正在整理新訊息…</span>
+  </div>
+</div>
+
+{% if action %}
+<div class="actioncard">
+  <div class="ac-title">✓ {{ action.title }}</div>
+  <div class="ac-grid">
+    <div><h4>做了什麼</h4><p>{{ action.did }}</p></div>
+    <div><h4>數字變化</h4><ul>{% for c in action.changes %}<li>{{ c }}</li>{% endfor %}</ul></div>
+    <div><h4>接下來的影響</h4><ul>{% for e in action.effects %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="split">
+  <!-- left: original conversation -->
+  <section class="col-src">
+    <h2>原文 <small class="muted">（這段對話）</small></h2>
+    {% for m in msgs %}
+    <div class="src {{ m.direction }}" id="m{{ m.id }}">
+      <div class="src-head">
+        <span>{{ fmt_ts(m.created_at) }}</span>
+        {% if m.direction == 'in' %}{% if m.intent %}<span class="intent i-{{ m.intent }}">{{ m.intent }}</span>{% endif %}
+        {% else %}<span class="intent">店家送出</span>{% endif %}
+      </div>
+      {% if m.kind == 'voice' %}
+        <div>🎙 語音 {% if m.voice_status == 'rejected' %}<span class="tag red">客戶說辨識錯誤，不採用</span>{% elif m.voice_status == 'confirmed' %}<span class="tag green">客戶確認文字正確</span>{% elif m.voice_status == 'pending' %}<span class="tag">客戶還沒確認文字</span>{% endif %}
+          {% if m.stt_confidence is not none %}<span class="muted small">辨識信心 {{ '%.0f' % (m.stt_confidence * 100) }}%</span>{% endif %}</div>
+        {% if m.audio_name %}<audio controls preload="none" src="/audio/{{ m.audio_name }}"></audio>{% endif %}
+        <div class="transcript">{% for s in m.segments %}<span class="seg {{ 'low' if s.confidence < 0.6 }}" title="{{ s.start }}–{{ s.end }} 秒，信心 {{ s.confidence }}">{{ s.text }}</span>{% else %}{{ m.transcript or '' }}{% endfor %}</div>
+      {% elif m.kind == 'flex' and m.payload and m.payload.type == 'confirm' %}
+        <div class="muted small">確認訊息（第 {{ m.payload.version }} 版，{{ m.payload.rows|length }} 項）</div>
+      {% elif m.kind == 'flex' %}
+        <div class="muted small">{{ m.text }}</div>
+      {% else %}
+        <div class="src-text">{{ m.text }}</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if term_map %}
+    <h3>這位客戶確認過的寫法</h3>
+    <ul class="small">{% for t in term_map %}<li>「{{ t.written }}」→ {{ t.product_name }} <span class="muted">（{{ fmt_ts(t.confirmed_at) }}）</span></li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  <!-- right: draft -->
+  <section class="col-draft">
+    <h2>草稿</h2>
+    {% if d.parent_order_id and d.status != '已核准' %}
+      <div class="flash info">這位客戶已有一張 {{ d.parent_order_id }} 還沒到取貨日。這張可能是<b>追加</b>：核准時可以選擇併入原單，或另外成立一張。</div>
+    {% endif %}
+
+    <form method="post" action="/drafts/{{ d.id }}/pickup" class="pickup">
+      <label>取貨日</label>
+      <input type="date" name="pickup" value="{{ d.pickup_date or '' }}" required>
+      <span class="muted">客戶寫：{{ d.pickup_text or '（沒寫）' }} · {{ '自取' if d.delivery == '自取' else '送貨' }}</span>
+      {% if d.pickup_issue %}<span class="tag yellow">{{ d.pickup_issue }}</span>{% endif %}
+      <button class="btn small">儲存</button>
+    </form>
+
+    <table class="tbl lines">
+      <tr><th>#</th><th>客戶寫的</th><th>品項與正規化等級</th><th>供應商</th><th>數量</th><th></th></tr>
+      {% for ln in lines %}
+      <tr class="{{ 'removed' if ln.removed }} {{ 'ask' if not ln.removed and not ln.product_id }} {{ 'warn' if ln.issues }}">
+        <td>{{ ln.seq }}</td>
+        <td>{{ ln.product_text }}{% if ln.evidence_msg_id %} <a class="src-link" href="#m{{ ln.evidence_msg_id }}" title="出處：{{ ln.evidence_quote }}">↖</a>{% endif %}</td>
+        <td>
+          {% if ln.product_name %}<b>{{ ln.product_name }}</b>{% else %}<span class="muted">（未決定）</span>{% endif %}
+          <span class="lv lv{{ ln.level }}" title="{{ ln.level_reason }}">等級 {{ ln.level }}・{{ LEVEL_LABEL[ln.level] }}</span>
+          {% for f in ln.flags %}<span class="tag">{{ f }}</span>{% endfor %}
+          {% if ln.answered_by == 'customer' %}<span class="tag green">客戶已選</span>{% elif ln.answered_by == 'store' %}<span class="tag">何小姐填</span>{% endif %}
+        </td>
+        <td>{% if ln.product %}{{ short(ln.product.supplier) }} <small class="muted">{{ ln.product.id }}</small>
+            {% elif ln.product_name %}<span class="tag orange">要問客戶</span>{% else %}—{% endif %}</td>
+        <td>{{ ln.qty }} {{ ln.unit_text or ln.unit or '' }}{% if ln.qty_base and ln.unit and ln.unit_text and ln.unit_text != ln.unit %}<br><small class="muted">＝{{ ln.qty_base }} {{ ln.unit }}</small>{% endif %}</td>
+        <td><details class="linemore"><summary>詳情／修改</summary>
+          <div class="why">
+            <div><b>判斷：</b>{{ ln.level_reason }}</div>
+            {% if ln.ai_product_name %}<div><b>AI 選的品名：</b>{{ ln.ai_product_name }}</div>{% endif %}
+            {% if ln.candidates %}<div><b>候選：</b>{{ ln.candidates|join('、') }}</div>{% endif %}
+            {% if ln.supplier_reason %}<div><b>供應商：</b>{{ ln.supplier_reason }}</div>{% endif %}
+            {% if ln.evidence_quote %}<div><b>出處原文：</b>「{{ ln.evidence_quote }}」</div>{% endif %}
+            {% for i in ln.issues %}<div class="tag yellow">{{ i }}</div>{% endfor %}
+          </div>
+          {% if d.status not in ('已核准','已作廢') %}
+          <form method="post" action="/drafts/{{ d.id }}/line/{{ ln.id }}" class="lineedit">
+            <select name="product_id">
+              <option value="">（不變）</option>
+              {% if ln.cand_products or ln.opts %}<optgroup label="候選">
+                {% for p in (ln.opts if ln.product_name and not ln.product_id else []) + ln.cand_products %}<option value="{{ p.id }}">{{ p.name }}（{{ short(p.supplier) }}）</option>{% endfor %}
+              </optgroup>{% endif %}
+              <optgroup label="全部品項">{% for p in products %}<option value="{{ p.id }}" {{ 'selected' if p.id == ln.product_id }}>{{ p.name }}（{{ short(p.supplier) }}）{{ p.id }}</option>{% endfor %}</optgroup>
+            </select>
+            <input name="qty" type="number" min="1" value="{{ ln.qty }}" class="num">
+            <select name="unit_text"><option value="">{{ ln.unit or '單位' }}</option>
+              <option value="箱" {{ 'selected' if ln.unit_text == '箱' }}>箱</option></select>
+            <button class="btn small" name="action" value="save">儲存</button>
+            {% if ln.removed %}<button class="btn small" name="action" value="restore">復原</button>
+            {% else %}<button class="btn small danger" name="action" value="remove">移除</button>{% endif %}
+          </form>
+          {% endif %}
+        </details></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty">沒有品項</td></tr>
+      {% endfor %}
+    </table>
+
+    {% if d.status not in ('已核准','已作廢') %}
+    <details class="addline"><summary>＋ 何小姐新增一項</summary>
+      <form method="post" action="/drafts/{{ d.id }}/add" class="row">
+        <select name="product_id">{% for p in products %}<option value="{{ p.id }}">{{ p.name }}（{{ short(p.supplier) }}）{{ p.id }}</option>{% endfor %}</select>
+        <input name="qty" type="number" min="1" value="1" class="num">
+        <select name="unit_text"><option value="">主檔單位</option><option value="箱">箱</option></select>
+        <button class="btn small">加入</button>
+      </form>
+    </details>
+    {% endif %}
+
+    {% if notes %}<div class="notes">{% for n in notes %}<div class="tag yellow block">{{ n }}</div>{% endfor %}</div>{% endif %}
+
+    {% if d.status not in ('已核准','已作廢') %}
+    <div class="decide">
+      {% if blockers %}
+        <div class="blockers"><b>還不能核准：</b><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>
+      {% else %}
+        <div class="ready">✓ 可以核准{% if preview and d.status != '客戶已確認' %}（有錯字更正，確認訊息可以和核准同時送出，客戶說不對再改單）{% endif %}</div>
+      {% endif %}
+
+      {% if preview %}
+      <div class="preview">
+        <div class="pv-head">給客戶的確認訊息預覽 {% if d.status == '已送確認' %}<span class="tag">已送出第 {{ confs[0].version if confs else '' }} 版</span>{% endif %}</div>
+        <div class="pv-card">
+          <div class="card-title">{{ preview.title }}</div>
+          <ol>{% for r in preview.rows %}<li>{{ r.text }}{% if r.wrote %}<span class="wrote">（您寫：{{ r.wrote }}）</span>{% endif %}
+            {% if r.question %}<div class="q">{{ r.question }} {% for o in r.options %}<span class="pbx">{{ o.label }}</span>{% endfor %}</div>{% endif %}</li>{% endfor %}</ol>
+          <div class="card-foot">{% for b in preview.footer %}<span class="pbx">{{ b.label }}</span>{% endfor %}</div>
+        </div>
+        <form method="post" action="/drafts/{{ d.id }}/confirm"><button class="btn">{{ '重新送出確認（第 %d 版）' % d.version if d.status == '已送確認' or confs else '送出確認給客戶' }}</button></form>
+      </div>
+      {% endif %}
+
+      <form method="post" action="/drafts/{{ d.id }}/approve" class="approve">
+        {% if d.parent_order_id %}
+        <label><input type="radio" name="merge" value="" checked> 另外成立一張訂單</label>
+        <label><input type="radio" name="merge" value="1"> 併入 {{ d.parent_order_id }}</label>
+        {% endif %}
+        <button class="btn primary big" {{ 'disabled' if blockers }}>核准成立</button>
+      </form>
+      <div class="row">
+        <form method="post" action="/drafts/{{ d.id }}/reprocess"><button class="btn small">請 AI 重新整理</button></form>
+        <form method="post" action="/drafts/{{ d.id }}/void" onsubmit="return confirm('確定作廢這張草稿？')"><button class="btn small danger">作廢</button></form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if confs %}
+    <h3>確認訊息紀錄</h3>
+    <table class="tbl small"><tr><th>版次</th><th>送出</th><th>等候到</th><th>狀態</th></tr>
+      {% for c in confs %}<tr><td>{{ c.version }}</td><td>{{ fmt_ts(c.sent_at) }}</td><td>{{ fmt_ts(c.deadline) }}</td><td>{{ {'sent':'等客戶回覆','answered':'客戶已回覆','timeout':'逾時','superseded':'已被新版取代'}[c.status] }}</td></tr>{% endfor %}
+    </table>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

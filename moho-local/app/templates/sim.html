@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}LINE 模擬器 · {{ cust.name }}{% endblock %}
+{% block mainclass %}sim{% endblock %}
+{% block content %}
+<aside class="sim-customers">
+  <div class="pane-title">批發客戶</div>
+  {% for c in customers %}
+  <a class="cust {% if c.id == cust.id %}on{% endif %}" href="/sim?c={{ c.id }}">
+    <b>{{ c.name }}</b>
+    <small>{{ c.delivery }} · 慣用：{{ short(c.usual_frozen) if c.usual_frozen else '—' }}／{{ short(c.usual_soy) if c.usual_soy else '—' }}／{{ short(c.usual_sanseng) if c.usual_sanseng else '—' }}</small>
+  </a>
+  {% endfor %}
+  <p class="hint">慣用廠依序是冷凍品／豆製品／素三牲（批發客戶設定.xlsx）。</p>
+</aside>
+
+<section class="phone" data-cid="{{ cust.id }}">
+  <div class="phone-head">
+    <b>睦和素食商行</b>
+    <small>你現在是「{{ cust.name }}」</small>
+  </div>
+  <div class="chat" id="chat" data-src="/sim/chat/{{ cust.id }}"></div>
+  <div class="composer">
+    <form id="sendform" autocomplete="off">
+      <input type="hidden" name="c" value="{{ cust.id }}">
+      <button type="button" class="icon" id="stickerbtn" title="傳貼圖">🙂</button>
+      <button type="button" class="icon" id="voicebtn" title="語音">🎙</button>
+      <input name="text" id="textinput" placeholder="輸入訊息，Enter 送出">
+      <button class="btn primary">送出</button>
+    </form>
+    <div class="voicebox" id="voicebox" hidden>
+      <div class="row">
+        <button type="button" class="btn" id="recbtn">● 開始錄音</button>
+        <span id="recstate" class="muted"></span>
+        <label class="btn">上傳音檔<input type="file" id="audiofile" accept="audio/*" hidden></label>
+      </div>
+      <label class="muted small">模擬辨識文字
+        {% if stt_provider == 'whisper' %}（有填就取代 Whisper 的結果）{% else %}（本機沒有安裝 Whisper，用這裡的文字當作辨識結果）{% endif %}</label>
+      <input id="manualtext" placeholder="例：老闆娘，貢丸十包，禮拜六拿">
+      <div class="row"><button type="button" class="btn primary" id="voicesend">送出語音</button>
+        <button type="button" class="btn" id="voicecancel">取消</button></div>
+    </div>
+  </div>
+  <div class="sim-status" id="simstatus"></div>
+</section>
+
+<aside class="sim-tools">
+  <div class="pane-title">操作</div>
+  <form method="post" action="/sim/process" class="js-post" data-after="refresh">
+    <input type="hidden" name="c" value="{{ cust.id }}">
+    <button class="btn wide">立即整理這位客戶的訊息</button>
+  </form>
+  <p class="hint">平常會等客戶停止傳訊後自動整理（開發者面板可調等待秒數）。</p>
+
+  <div class="pane-title">教學情境</div>
+  {% for key, sc in scenarios.items() %}
+  <form method="post" action="/sim/scenario" class="scenario">
+    <input type="hidden" name="key" value="{{ key }}">
+    <button class="btn wide left"><b>{{ sc.title }}</b><small>{{ sc.shows }}</small></button>
+  </form>
+  {% endfor %}
+
+  <div class="pane-title">匯入 LINE 訊息匯出</div>
+  <form method="post" action="/sim/import" class="row">
+    <select name="day">{% for d in days %}<option value="{{ d }}" {% if d == '2026-06-05' %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+    <button class="btn">匯入並整理</button>
+  </form>
+  <p class="hint">讀取 參考資料/LINE訊息匯出_0601-0913.txt 的某一天；同一則訊息不會重複匯入。</p>
+
+  <div class="pane-title">手機表單</div>
+  <a class="btn wide" href="/form?c={{ cust.id }}">從圖文選單開啟手機表單 →</a>
+</aside>
+{% endblock %}
+{% block scripts %}<script src="/static/sim.js"></script>{% endblock %}

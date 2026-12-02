@@ -1,0 +1,114 @@
+"""Load the teaching data (master files and wholesale order history) into SQLite."""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from pathlib import Path
+
+from . import config, db
+from .xlsx import read_table
+
+
+def _f(v: str) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def load_master(c) -> dict[str, int]:
+    d = config.DATA_DIR
+    sup = read_table(d / "供應商表.xlsx", "代號")
+    for r in sup:
+        c.execute("INSERT INTO suppliers VALUES (?,?,?,?,?,?)",
+                  (r["代號"], r["供應商"], r["前置天數"], r["聯絡人"], r["Email"], r["平常叫貨日"]))
+    items = read_table(d / "品項主檔.xlsx", "品項編號")
+    for r in items:
+        c.execute("INSERT INTO products(id,name,category,supplier_code,supplier,storage,shelf_days,unit,case_qty,"
+                  "cost,retail,wholesale,moq) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (r["品項編號"], r["品名"], r["品類"], r["供應商代號"], r["供應商"], r["保存方式"], r["保存天數"],
+                   r["單位"], int(_f(r["箱入數"]) or 1), _f(r["進價(元/單位)"]), _f(r["零售價"]), _f(r["批發價"]),
+                   r["最低訂購量(箱)"]))
+    cus = read_table(d / "批發客戶設定.xlsx", "客戶代號")
+    for r in cus:
+        c.execute("INSERT INTO customers VALUES (?,?,?,?,?,?,?,?)",
+                  (r["客戶代號"], r["客戶"], r["類型"], r["交貨方式"], r["慣用供應商（冷凍品）"],
+                   r["慣用供應商（豆製品）"], r["慣用供應商（素三牲）"], r["聯絡人"]))
+    return {"suppliers": len(sup), "products": len(items), "customers": len(cus)}
+
+
+def load_order_history(c) -> int:
+    rows = read_table(config.DATA_DIR / "批發訂單紀錄_0601-0913.xlsx", "訂單編號")
+    name_to_id = {r["name"]: r["id"] for r in c.execute("SELECT id,name FROM customers").fetchall()}
+    seen: set[str] = set()
+    for r in rows:
+        oid = r["訂單編號"]
+        if oid not in seen:
+            seen.add(oid)
+            c.execute("INSERT INTO orders(id,customer_id,order_date,pickup_date,delivery,status,source,created_at)"
+                      " VALUES (?,?,?,?,?,?,?,?)",
+                      (oid, name_to_id.get(r["客戶"]), r["下單日"], r["交貨日"], r["交貨方式"], r["狀態"],
+                       "歷史紀錄", r["下單日"] + " 00:00:00"))
+        c.execute("INSERT INTO order_lines(order_id,product_id,qty,unit) VALUES (?,?,?,?)",
+                  (oid, r["品項編號"], int(_f(r["數量"]) or 0), r["單位"]))
+    return len(seen)
+
+
+def reset_all(keep_settings: bool = True) -> dict[str, int]:
+    """Drop everything and reload the teaching data. Settings survive unless asked."""
+    saved = db.q("SELECT key,value FROM settings") if keep_settings and config.DB_PATH.exists() else []
+    if config.DB_PATH.exists():
+        with db.tx() as c:
+            tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                                "AND name NOT LIKE 'sqlite_%'").fetchall()]
+            for t in tables:
+                c.execute(f"DROP TABLE {t}")
+    for p in config.AUDIO_DIR.glob("*"):
+        p.unlink()
+    db.init_schema()
+    with db.tx() as c:
+        stats = load_master(c)
+        stats["orders"] = load_order_history(c)
+        for r in saved:
+            c.execute("INSERT INTO settings(key,value) VALUES(?,?)", (r["key"], r["value"]))
+    return stats
+
+
+def ensure_seeded() -> None:
+    db.init_schema()
+    if not db.q1("SELECT 1 AS x FROM products LIMIT 1"):
+        reset_all()
+
+
+# ---------- LINE export (teaching data) ----------
+
+_DATE_RE = re.compile(r"^(\d{4})/(\d{2})/(\d{2})")
+
+
+def parse_line_export(path: Path | None = None) -> list[dict]:
+    """Parse 'LINE訊息匯出_0601-0913.txt': date header lines, then 'HH:MM<TAB>sender<TAB>text'."""
+    path = path or (config.DATA_DIR / "LINE訊息匯出_0601-0913.txt")
+    out: list[dict] = []
+    cur = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = _DATE_RE.match(line.strip())
+        if m:
+            cur = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+            continue
+        parts = line.split("\t")
+        if cur and len(parts) >= 3 and re.match(r"^\d{2}:\d{2}$", parts[0].strip()):
+            out.append({"at": datetime.fromisoformat(f"{cur} {parts[0].strip()}:00"),
+                        "sender": parts[1].strip(), "text": "\t".join(parts[2:]).strip()})
+    return out
+
+
+def kind_of(text: str) -> str:
+    if text == "[貼圖]":
+        return "sticker"
+    if text == "[照片]":
+        return "photo"
+    if text.startswith("[檔案]"):
+        return "file"
+    if text.startswith("[語音]"):
+        return "voice"
+    return "text"

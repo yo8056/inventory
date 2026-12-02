@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}訂單{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>訂單</h1>
+  <div class="tabs"><a href="/orders?scope=new" class="{{ 'on' if scope == 'new' }}">本機新成立</a>
+    <a href="/orders?scope=all" class="{{ 'on' if scope == 'all' }}">全部（含 6/1–9/13 歷史紀錄）</a></div>
+</div>
+<table class="tbl">
+  <tr><th>單號</th><th>客戶</th><th>下單日</th><th>取貨日</th><th>方式</th><th>品項</th><th>狀態</th><th>來源</th></tr>
+  {% for o in rows %}
+  <tr class="rowlink" onclick="location.href='/orders/{{ o.id }}'"><td><b>{{ o.id }}</b>{% if o.version > 1 %} <span class="tag">第 {{ o.version }} 版</span>{% endif %}</td>
+    <td>{{ o.customer }}</td><td>{{ fmt_date(o.order_date) }}</td><td>{{ fmt_date(o.pickup_date) }}</td>
+    <td>{{ o.delivery }}</td><td>{{ o.n }}</td><td>{{ o.status }}</td><td>{{ o.source }}</td></tr>
+  {% else %}<tr><td colspan="8" class="empty">還沒有本機成立的訂單。核准一張草稿就會出現在這裡。</td></tr>{% endfor %}
+</table>
+{% endblock %}

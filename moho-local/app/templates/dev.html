@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}開發者面板{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>開發者面板</h1></div>
+<div class="grid2">
+  <form method="post" action="/dev/settings" class="card settings">
+    <h3>執行設定</h3>
+    <label>系統日期<input type="date" name="app_today" value="{{ settings.app_today }}"><small>固定為 2026/9/14 可重現教學案例；清空用真實日期</small></label>
+    <label>LLM 提供者
+      <select name="llm_provider">
+        <option value="claude_cli" {{ 'selected' if settings.llm_provider == 'claude_cli' }}>claude -p（本機 Claude Code CLI）</option>
+        <option value="mock" {{ 'selected' if settings.llm_provider == 'mock' }}>規則版 mock（離線、免費）</option>
+      </select></label>
+    <label>claude 模型<input name="claude_model" value="{{ settings.claude_model }}" placeholder="留空用 CLI 預設；例：sonnet、haiku"></label>
+    <label>LLM 逾時（秒）<input name="llm_timeout_sec" type="number" value="{{ settings.llm_timeout_sec }}"></label>
+    <label>等客戶停止傳訊幾秒後整理<input name="intake_debounce_sec" type="number" value="{{ settings.intake_debounce_sec }}"><small>規格預設 180 秒；開發時縮短比較好試</small></label>
+    <label>等客戶回覆確認幾小時<input name="confirm_wait_hours" type="number" step="0.1" value="{{ settings.confirm_wait_hours }}"></label>
+    <label>語音轉文字
+      <select name="stt_provider">
+        {% for v, t in [('auto','自動（有 Whisper 就用）'),('whisper','Whisper'),('manual','模擬辨識文字')] %}
+        <option value="{{ v }}" {{ 'selected' if settings.stt_provider == v }}>{{ t }}</option>{% endfor %}
+      </select></label>
+    <label>Whisper 模型<input name="whisper_model" value="{{ settings.whisper_model }}"></label>
+    <button class="btn primary">儲存</button>
+  </form>
+  <div class="card">
+    <h3>環境</h3>
+    <table class="kv">
+      <tr><th>claude 指令</th><td>{{ claude_bin or '找不到' }} <button class="btn small" id="cc">檢查版本</button> <span id="ccout" class="muted"></span></td></tr>
+      <tr><th>Whisper</th><td>{{ '已安裝 faster-whisper' if whisper else '未安裝（用模擬辨識文字）。安裝：.venv/bin/pip install faster-whisper opencc-python-reimplemented' }}</td></tr>
+      <tr><th>教學資料</th><td><code>{{ data_dir }}</code></td></tr>
+      <tr><th>資料庫</th><td><code>{{ db_path }}</code></td></tr>
+    </table>
+    <h3>重設</h3>
+    <form method="post" action="/dev/reset" onsubmit="return confirm('清空所有訊息、草稿、本機訂單和寫法對應表，重新載入教學資料？（設定會保留）')">
+      <button class="btn danger">清空並重新載入教學資料</button>
+    </form>
+  </div>
+</div>
+
+<h2>LLM 呼叫紀錄 <small class="muted">最近 40 筆</small></h2>
+<table class="tbl">
+  <tr><th>#</th><th>時間</th><th>提供者</th><th>模型</th><th>客戶</th><th>草稿</th><th>結果</th><th>耗時</th><th>費用（CLI 回報）</th></tr>
+  {% for c in calls %}
+  <tr class="rowlink" onclick="location.href='/dev/llm/{{ c.id }}'"><td>{{ c.id }}</td><td>{{ fmt_ts(c.created_at) }}</td>
+    <td>{{ c.provider }}</td><td>{{ c.model }}</td><td>{{ c.customer_id }}</td><td>{{ c.draft_id or '新' }}</td>
+    <td>{% if c.ok %}<span class="tag green">成功</span>{% else %}<span class="tag red" title="{{ c.error }}">失敗</span>{% endif %}</td>
+    <td>{{ '%.1f' % (c.duration_ms / 1000) }} 秒</td><td>{{ ('US$ %.4f' % c.cost_usd) if c.cost_usd is not none else '—' }}</td></tr>
+  {% else %}<tr><td colspan="9" class="empty">還沒有呼叫</td></tr>{% endfor %}
+</table>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('cc').onclick = async () => {
+  const o = document.getElementById('ccout'); o.textContent = '檢查中…';
+  const r = await fetch('/dev/claude-check'); const j = await r.json();
+  o.textContent = (j.ok ? '✓ ' : '✗ ') + j.output;
+};
+</script>
+{% endblock %}

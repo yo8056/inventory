@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}訂單草稿{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>訂單草稿</h1>
+  <div class="tabs">
+    {% for k, label in [('open','待處理'),('done','已核准'),('void','已作廢'),('all','全部')] %}
+    <a href="/drafts?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ label }}</a>{% endfor %}
+  </div>
+</div>
+<div data-autorefresh="4000"></div>
+{% if busy %}<div class="flash info">🤖 正在處理：{% for c in busy %}{{ c.name }}{% if not loop.last %}、{% endif %}{% endfor %}（等客戶停止傳訊或 AI 整理中）</div>{% endif %}
+<table class="tbl">
+  <tr><th>#</th><th>客戶</th><th>狀態</th><th>取貨日</th><th>品項</th><th>錯字已更正</th><th>要問客戶</th><th>來源</th><th>更新</th></tr>
+  {% for r in rows %}
+  <tr class="rowlink" onclick="location.href='/drafts/{{ r.id }}'">
+    <td>{{ r.id }}</td><td><b>{{ r.customer }}</b>{% if r.parent_order_id %} <span class="tag">可能是追加</span>{% endif %}</td>
+    <td><span class="status s-{{ r.status }}">{{ r.status }}</span></td>
+    <td>{{ fmt_date(r.pickup_date) }}</td><td>{{ r.n_lines }}</td>
+    <td>{% if r.n_fix %}<span class="lv lv2">{{ r.n_fix }}</span>{% endif %}</td>
+    <td>{% if r.n_ask %}<span class="lv lv3">{{ r.n_ask }}</span>{% endif %}</td>
+    <td>{{ 'LINE' if r.source == 'line' else '表單' }}{% if r.ai_status == 'failed' %} <span class="tag red">AI 失敗</span>{% elif r.ai_status == 'mock' %} <span class="tag">規則版</span>{% endif %}</td>
+    <td>{{ fmt_ts(r.updated_at) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="empty">沒有草稿。到 LINE 模擬器傳一則訂單訊息試試。</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}通知中心{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>通知中心</h1></div>
+<div data-autorefresh="5000"></div>
+<p class="hint">同一個來源只保留一則，數字變動時更新同一則並標「已更新」；問題解決後自動結案（規格書 15.3）。</p>
+<div class="notes-list">
+{% for n in rows %}
+  <div class="noti lvl-{{ n.level }} {{ 'closed' if n.status == 'closed' }}">
+    <div class="noti-level">{{ n.level }}</div>
+    <div class="noti-body">
+      <div class="noti-title"><a href="{{ n.link }}">{{ n.title }}</a>
+        {% if n.updated and n.status == 'open' %}<span class="tag">已更新</span>{% endif %}
+        {% if n.status == 'closed' %}<span class="tag green">已結案</span>{% endif %}</div>
+      <div class="muted">{{ n.kind }} · {{ fmt_ts(n.updated_at) }}</div>
+      <div>{{ n.body }}</div>
+    </div>
+    {% if n.status == 'open' %}<form method="post" action="/notifications/{{ n.id }}/close"><button class="btn small">標示已處理</button></form>{% endif %}
+  </div>
+{% else %}
+  <div class="empty">沒有通知。</div>
+{% endfor %}
+</div>
+{% endblock %}

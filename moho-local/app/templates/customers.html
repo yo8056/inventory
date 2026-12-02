@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}客戶與寫法{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>批發客戶與寫法對應表</h1></div>
+<p class="hint">寫法對應表只記客戶確認過的寫法、只記品名不記供應商、只對這位客戶有效（規格書 6.6）。</p>
+<table class="tbl">
+  <tr><th>代號</th><th>客戶</th><th>類型</th><th>交貨</th><th>慣用：冷凍品</th><th>豆製品</th><th>素三牲</th><th>確認過的寫法</th></tr>
+  {% for c in customers %}
+  <tr><td>{{ c.id }}</td><td><b>{{ c.name }}</b></td><td>{{ c.type }}</td><td>{{ c.delivery }}</td>
+    <td>{{ c.usual_frozen or '—' }}</td><td>{{ c.usual_soy or '—' }}</td><td>{{ c.usual_sanseng or '—' }}</td>
+    <td>{% for t in terms[c.id] %}
+      <form method="post" action="/terms/delete" class="inline term" onsubmit="return confirm('刪除這個寫法？下次會重新問客戶。')">
+        <input type="hidden" name="customer_id" value="{{ c.id }}"><input type="hidden" name="written" value="{{ t.written }}">
+        「{{ t.written }}」→ {{ t.product_name }} <button class="x" title="刪除">×</button></form>
+      {% else %}<span class="muted">—</span>{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

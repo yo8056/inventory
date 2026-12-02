@@ -1,0 +1,50 @@
+<div class="chat-inner" data-status="{{ status }}">
+{% set ns = namespace(day='') %}
+{% for m in msgs %}
+  {% if m.created_at[:10] != ns.day %}{% set ns.day = m.created_at[:10] %}<div class="daysep">{{ m.created_at[:10] }}</div>{% endif %}
+  <div class="msg {{ 'me' if m.direction == 'in' else 'them' }}">
+    {% if m.direction == 'in' %}
+      {% if m.kind == 'voice' %}
+        <div class="bubble voice">
+          <div>🎙 語音訊息</div>
+          {% if m.audio_path %}<audio controls preload="none" src="/audio/{{ m.audio_path.split('/')[-1] }}"></audio>{% endif %}
+          {% if m.voice_status == 'rejected' %}<div class="tag red">客戶說辨識錯誤</div>{% elif m.voice_status == 'confirmed' %}<div class="tag green">客戶確認文字正確</div>{% elif m.voice_status == 'failed' %}<div class="tag red">無法辨識</div>{% elif m.state == 'stt' %}<div class="tag">辨識中…</div>{% endif %}
+        </div>
+      {% elif m.kind == 'sticker' %}<div class="bubble sticker">🐻‍❄️ 貼圖</div>
+      {% elif m.kind == 'photo' %}<div class="bubble sticker">🖼 照片</div>
+      {% elif m.kind == 'file' %}<div class="bubble">📎 {{ m.text }}</div>
+      {% else %}<div class="bubble">{{ m.text }}</div>{% endif %}
+      <div class="meta">{{ fmt_ts(m.created_at) }}{% if m.source == 'import' %} · 匯入{% endif %}{% if m.intent %} · {{ m.intent }}{% endif %}</div>
+    {% else %}
+      {% set p = m.payload %}
+      {% if p and p.type == 'confirm' %}
+        <div class="bubble card-msg">
+          <div class="card-title">{{ p.title }}</div>
+          <ol>
+          {% for r in p.rows %}
+            <li><span>{{ r.text }}</span>{% if r.wrote %}<span class="wrote">（您寫：{{ r.wrote }}）</span>{% endif %}
+              {% if r.question %}<div class="q">{{ r.question }}
+                {% for o in r.options %}<button class="pb {{ 'chosen' if o.token in used }}" data-token="{{ o.token }}" {{ 'disabled' if o.token in used }}>{{ o.label }}</button>{% endfor %}</div>{% endif %}
+            </li>
+          {% endfor %}
+          </ol>
+          <div class="card-foot">{% for b in p.footer %}<button class="pb {{ 'main' if loop.first }} {{ 'chosen' if b.token in used }}" data-token="{{ b.token }}" {{ 'disabled' if b.token in used }}>{{ b.label }}</button>{% endfor %}</div>
+          <div class="ver">草稿 #{{ p.draft_id }} 第 {{ p.version }} 版</div>
+        </div>
+      {% elif p and p.type == 'voice_echo' %}
+        <div class="bubble card-msg">
+          <div>收到您的語音，我們聽到的是：</div>
+          <div class="echo">『{{ p.text }}』</div>
+          <div class="muted small">不正確的話，請直接打字告訴我們。</div>
+          <div class="card-foot">{% for b in p.buttons %}<button class="pb {{ 'main' if loop.first }} {{ 'chosen' if b.token in used }}" data-token="{{ b.token }}" {{ 'disabled' if b.token in used }}>{{ b.label }}</button>{% endfor %}</div>
+        </div>
+      {% else %}
+        <div class="bubble">{{ m.text }}</div>
+      {% endif %}
+      <div class="meta">{{ fmt_ts(m.created_at) }}{% if m.source == 'system' %} · 系統{% elif m.source == 'import' %} · 匯入{% endif %}</div>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="empty">還沒有訊息。打字、錄音，或按右邊的教學情境。</div>
+{% endfor %}
+</div>

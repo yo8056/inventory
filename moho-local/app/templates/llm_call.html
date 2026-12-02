@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}LLM 呼叫 #{{ call.id }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1><a href="/dev" class="muted">開發者</a> / LLM 呼叫 #{{ call.id }}</h1>
+  <div class="headtags"><span class="tag">{{ call.provider }}</span><span class="tag">{{ call.model }}</span>
+    <span class="tag">{{ '%.1f' % (call.duration_ms / 1000) }} 秒</span>
+    {% if call.cost_usd is not none %}<span class="tag">US$ {{ '%.4f' % call.cost_usd }}</span>{% endif %}
+    {% if call.draft_id %}<a class="tag" href="/drafts/{{ call.draft_id }}">草稿 #{{ call.draft_id }}</a>{% endif %}</div></div>
+{% if call.error %}<div class="flash err">{{ call.error }}</div>{% endif %}
+<div class="grid2">
+  <div><h3>送出的內容（stdin）</h3><pre class="json" data-json>{{ call.prompt }}</pre></div>
+  <div><h3>回傳（structured_output）</h3><pre class="json" data-json>{{ call.output or '' }}</pre></div>
+</div>
+<p class="hint">系統提示與 JSON Schema 見 <code>app/intake/llm.py</code>。claude -p 以 <code>--tools ""</code> 執行，沒有任何工具權限。</p>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-json]').forEach(p => { try { p.textContent = JSON.stringify(JSON.parse(p.textContent), null, 2); } catch (e) {} });
+</script>
+{% endblock %}
