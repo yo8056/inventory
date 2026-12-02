@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}每日庫存{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>每日庫存</h1>
+  <form class="row" method="get">
+    <input type="date" name="day" value="{{ day }}">
+    <select name="storage"><option value="">全部溫層</option>{% for s in ['冷凍','冷藏','常溫','當日鮮品'] %}<option {{ 'selected' if storage == s }}>{{ s }}</option>{% endfor %}</select>
+    <input name="q" value="{{ q }}" placeholder="品名或品號">
+    <button class="btn small">篩選</button>
+  </form></div>
+<p class="hint">
+  {% if day < today_d %}過去：顯示已入帳的實際數字（來自事件）。
+  {% elif day == today_d %}今天：期初是昨天打烊的結存，實出是今天的預估；POS 最後匯入 {{ fmt_ts(last_pos) }}。
+  {% else %}未來：顯示預測值，點品項看假設。{% endif %}
+  期末＝期初＋實入－實出±調整。點品項看來源事件與批次。</p>
+{% if pending %}<div class="flash info">盤點（9/13）沒有、主檔有的品項，列為待查；確認缺貨才填 0（規格書 4.1）：
+  {% for p in pending %}<form method="post" action="/inventory/confirm-zero" class="inline"><input type="hidden" name="pid" value="{{ p.id }}">
+  {{ p.name }}（{{ p.id }}）<button class="btn small">確認缺貨</button></form>{% if not loop.last %}、{% endif %}{% endfor %}</div>{% endif %}
+<table class="tbl small">
+  <tr><th>品號</th><th>品名</th><th>溫層</th><th class="n">期初</th><th class="n">實收</th><th class="n">實出</th><th class="n">期末</th>
+    <th class="n">可售</th><th class="n">寄放</th><th class="n">冷凍占用（箱）</th><th>類型</th></tr>
+  {% for r in rows %}
+  <tr class="rowlink" onclick="location.href='/inventory/{{ r.p.id }}?day={{ day }}'">
+    <td>{{ r.p.id }}</td><td>{{ r.p.name }}</td><td>{{ r.p.storage }}</td>
+    <td class="n">{{ '%.1f'|format(r.open) }}</td><td class="n">{{ '%.1f'|format(r['in']) }}</td><td class="n">{{ '%.1f'|format(r.out) }}</td>
+    <td class="n"><b>{{ '%.1f'|format(r.close) }}</b></td><td class="n">{{ '%.1f'|format(r.sell) }}</td>
+    <td class="n">{{ r.held or '' }}</td><td class="n">{{ r.boxes if r.boxes is not none else '' }}</td><td class="small">{{ r.kind }}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

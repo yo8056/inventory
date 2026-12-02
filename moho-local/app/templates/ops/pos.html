@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}POS 匯入與大量採購{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>POS 匯入紀錄與夜市大單</h1></div>
+<h2>大量採購（規格書 10.6）</h2>
+<p class="hint">預設仍計入日均。排除要寫原因，可以預覽前後差異；原始銷量、收款與實際出庫都不動，隨時可以還原。</p>
+<table class="tbl small"><tr><th>日期</th><th>單號</th><th>品項</th><th class="n">數量</th><th>在 28 日窗內</th><th>日均（前 → 後）</th><th>狀態</th><th></th></tr>
+{% for b in bulk %}{% set pv = preview[b.id] %}
+<tr><td>{{ b.date }}</td><td>{{ b.receipt }}</td><td>{{ b.name }}（{{ b.product_id }}）</td><td class="n">{{ b.qty|int }}</td>
+  <td>{{ '是' if pv['in'] else '否（不影響目前日均）' }}</td>
+  <td>{% if pv['in'] %}{{ '%.0f'|format(pv.before) }} ÷ 28 = {{ '%.2f'|format(pv.before/28) }} → {{ '%.0f'|format(pv.after) }} ÷ 28 = {{ '%.2f'|format(pv.after/28) }}{% endif %}</td>
+  <td>{% if b.excluded %}<span class="tag yellow">已排除：{{ b.exclude_reason }}</span>{% else %}計入{% endif %}</td>
+  <td><form method="post" action="/pos/{{ b.id }}/exclude" class="row">
+    {% if b.excluded %}<input type="hidden" name="undo" value="1"><button class="btn small">還原</button>
+    {% else %}<input name="reason" placeholder="原因"><button class="btn small">排除</button>{% endif %}</form></td></tr>
+{% endfor %}</table>
+<h2>匯入紀錄</h2>
+<table class="tbl small"><tr><th>時間</th><th>檔案</th><th class="n">讀到</th><th class="n">新增</th><th class="n">略過重複</th><th>重複匯出的日期</th><th>期間</th></tr>
+{% for i in imports %}<tr><td>{{ fmt_ts(i.imported_at) }}</td><td>{{ i.filename }}</td><td class="n">{{ i.rows }}</td><td class="n">{{ i.kept }}</td>
+  <td class="n">{{ i.dup_rows }}</td><td>{{ i.note }}</td><td>{{ i.date_from }}～{{ i.date_to }}</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -8,30 +8,69 @@
 <script>if (window.top !== window.self) document.documentElement.classList.add('embedded');</script>
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
+{% if demo_mode %}<div class="demobar">示範模式：所有操作都在副本上進行，不會寫入正式資料。<form method="post" action="/demo/stop" class="inline"><button class="btn small">結束示範</button></form></div>{% endif %}
 <header class="topbar">
-  <a class="brand" href="/">睦和素食商行<span>本機開發版</span></a>
-  <nav>
-    <a href="/studio">雙視窗</a>
-    <a href="/sim">LINE 模擬器</a>
-    <a href="/drafts">訂單草稿{% if open_drafts %}<b class="count">{{ open_drafts }}</b>{% endif %}</a>
-    <a href="/orders">訂單</a>
-    <a href="/notifications">通知中心{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
-    <a href="/customers">客戶與寫法</a>
-    <a href="/items">品項主檔</a>
-    <a href="/form">手機表單</a>
-    <a href="/dev">開發者</a>
-  </nav>
+  <a class="brand" href="/today">睦和素食商行<span>本機開發版</span></a>
   <div class="sys">
     <span title="系統日期（開發者面板可改）">📅 {{ today }}</span>
-    <span title="LLM 提供者">🤖 {{ 'claude -p' if provider == 'claude_cli' else '規則版（mock）' }}{% if provider == 'claude_cli' and model %}·{{ model }}{% endif %}</span>
-    <span title="語音轉文字">🎙 {{ 'Whisper' if stt_provider == 'whisper' else '模擬辨識' }}</span>
+    <span title="POS 資料截止">POS 至 {{ pos_cutoff }}</span>
+    <span title="LLM 提供者">🤖 {{ 'claude -p' if provider == 'claude_cli' else '規則版' }}</span>
+    <form method="post" action="/role" class="rolebox" title="目前身分（權限示範）">
+      <select name="role" onchange="this.form.submit()">
+        {% for r in ['店主','店員','訪客'] %}<option {{ 'selected' if role == r }}>{{ r }}</option>{% endfor %}
+      </select>
+    </form>
+    <a href="/notifications" class="bell" title="通知中心">🔔{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
   </div>
 </header>
+<div class="shell">
+<aside class="sidenav">
+  <a href="/today" class="{{ 'on' if nav == 'today' }}">今日</a>
+  <div class="navgroup">接單</div>
+  <a href="/drafts" class="{{ 'on' if nav == 'drafts' }}">訂單草稿{% if open_drafts %}<b class="count">{{ open_drafts }}</b>{% endif %}</a>
+  <a href="/orders" class="{{ 'on' if nav == 'orders' }}">訂單與改期</a>
+  <a href="/pickups" class="{{ 'on' if nav == 'pickups' }}">今日取貨</a>
+  <div class="navgroup">庫存</div>
+  <a href="/inventory" class="{{ 'on' if nav == 'inventory' }}">每日庫存</a>
+  <a href="/future" class="{{ 'on' if nav == 'future' }}">未來庫存表</a>
+  <a href="/freezer" class="{{ 'on' if nav == 'freezer' }}">冷凍庫</a>
+  <a href="/expiry" class="{{ 'on' if nav == 'expiry' }}">效期與即期</a>
+  <a href="/consign" class="{{ 'on' if nav == 'consign' }}">寄售糕粿</a>
+  <div class="navgroup">叫貨</div>
+  <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議</a>
+  <a href="/purchasing" class="{{ 'on' if nav == 'purchasing' }}">採購與在途</a>
+  <a href="/forecast" class="{{ 'on' if nav == 'forecast' }}">需求預估</a>
+  <div class="navgroup">每天</div>
+  <a href="/close" class="{{ 'on' if nav == 'close' }}">打烊作業</a>
+  <a href="/morning" class="{{ 'on' if nav == 'morning' }}">晨報</a>
+  <a href="/notifications" class="{{ 'on' if nav == 'notifications' }}">通知中心</a>
+  <a href="/reports" class="{{ 'on' if nav == 'reports' }}">報表</a>
+  <div class="navgroup">設定與說明</div>
+  <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
+  <a href="/rules" class="{{ 'on' if nav == 'rules' }}">規則說明</a>
+  <a href="/customers" class="{{ 'on' if nav == 'customers' }}">客戶與寫法</a>
+  <a href="/items" class="{{ 'on' if nav == 'items' }}">品項主檔</a>
+  <div class="navgroup">開發者</div>
+  <a href="/studio">雙視窗</a>
+  <a href="/sim" class="{{ 'on' if nav == 'sim' }}">LINE 模擬器</a>
+  <a href="/form" class="{{ 'on' if nav == 'form' }}">手機表單</a>
+  <a href="/outbox" class="{{ 'on' if nav == 'outbox' }}">寄件匣</a>
+  <a href="/acceptance" class="{{ 'on' if nav == 'acceptance' }}">驗收檢查</a>
+  <a href="/dev" class="{{ 'on' if nav == 'dev' }}">開發者面板</a>
+</aside>
 <main class="{% block mainclass %}page{% endblock %}">
   {% if err %}<div class="flash err">⚠ {{ err }}</div>{% endif %}
   {% if msg %}<div class="flash ok">✓ {{ msg }}</div>{% endif %}
+  {% if global_card %}<div class="actioncard">
+    <div class="ac-title">✓ {{ global_card.title }}</div>
+    <div class="ac-grid">
+      <div><h4>做了什麼</h4><p>{{ global_card.did }}</p></div>
+      <div><h4>數字變化</h4><ul>{% for c in global_card.changes %}<li>{{ c }}</li>{% endfor %}</ul></div>
+      <div><h4>接下來的影響</h4><ul>{% for e in global_card.effects %}<li>{{ e }}</li>{% endfor %}</ul></div>
+    </div></div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+</div>
 <script src="/static/app.js"></script>
 {% block scripts %}{% endblock %}
 </body>

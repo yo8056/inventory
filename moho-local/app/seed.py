@@ -66,15 +66,40 @@ def reset_all(keep_settings: bool = True) -> dict[str, int]:
     for p in config.AUDIO_DIR.glob("*"):
         p.unlink()
     db.init_schema()
+    from .domain import loaders
     with db.tx() as c:
         stats = load_master(c)
         stats["orders"] = load_order_history(c)
+        stats.update(loaders.load_all(c))
         for r in saved:
-            c.execute("INSERT INTO settings(key,value) VALUES(?,?)", (r["key"], r["value"]))
+            if r["key"] not in ("last_closed_date",):
+                c.execute("INSERT INTO settings(key,value) VALUES(?,?)", (r["key"], r["value"]))
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('last_closed_date','2026-09-13')")
+        import random
+        for name, bound in (("何太太", 0), ("何小姐", 1)):
+            c.execute("INSERT OR REPLACE INTO bindings(code,role,name,bound,created_at) VALUES (?,?,?,?,?)",
+                      (f"{random.randint(0, 999999):06d}", "晨報收件人", name, bound, db.now_iso()))
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('app_today','2026-09-14')")
     return stats
 
 
+def _outdated() -> bool:
+    """Older databases (before the inventory chapters) lack columns and teaching data → reload."""
+    cols = {r["name"] for r in db.q("PRAGMA table_info(drafts)")} | {r["name"] for r in db.q("PRAGMA table_info(orders)")}
+    if not {"pickup_suggested", "pickup_status", "discount"} <= cols:
+        return True
+    return not db.q1("SELECT 1 AS x FROM pos_lines LIMIT 1")
+
+
 def ensure_seeded() -> None:
+    if config.DB_PATH.exists():
+        try:
+            if db.q1("SELECT 1 AS x FROM sqlite_master WHERE name='drafts'") and _outdated():
+                reset_all()
+                return
+        except Exception:  # noqa: BLE001
+            reset_all()
+            return
     db.init_schema()
     if not db.q1("SELECT 1 AS x FROM products LIMIT 1"):
         reset_all()

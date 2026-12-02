@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}採購與在途{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>採購與在途</h1></div>
+{% if overdue %}
+<div class="flash err">在途逾期 {{ overdue|length }} 張、共 {{ overdue|sum(attribute='cases')|round(0)|int }} 箱（過了預計到貨日還沒登記到貨，自動列出，不需要輸入）：
+  {% for o in overdue %}<a href="/po/{{ o.id }}">{{ o.id }}</a>（{{ o.supplier }}，晚 {{ o.days_late }} 天）{% if not loop.last %}、{% endif %}{% endfor %}</div>
+{% endif %}
+<table class="tbl small">
+  <tr><th>單號</th><th>供應商</th><th>下單日</th><th>預計到貨</th><th class="n">箱數</th><th class="n">金額</th><th>狀態</th><th>來源</th></tr>
+  {% for p in pos %}
+  <tr class="rowlink" onclick="location.href='/po/{{ p.id }}'">
+    <td><b>{{ p.id }}</b></td><td>{{ p.supplier }}</td><td>{{ p.order_date }}</td>
+    <td>{{ p.next_eta or p.eta }}{% if p.id in od %} <span class="tag red">逾期</span>{% endif %}</td>
+    <td class="n">{{ (p.cases or 0)|round(1) }}</td><td class="n">{{ '{:,.0f}'.format(p.amount or 0) }}</td>
+    <td><span class="status {{ 's-待確認' if p.status == '草稿' else 's-已送確認' if p.status == '已核准' else 's-已核准' if p.status == '結案' else '' }}">{{ p.status }}</span>
+      {% if p.known_over_capacity %}<span class="tag red">已知超容</span>{% endif %}</td><td class="small">{{ p.source }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>供應商延誤統計與前置天數（規格書 11.1）</h2>
+<table class="tbl small"><tr><th>供應商</th><th class="n">基本</th><th>最近 3 批（供應商的問題，準時算 0）</th><th class="n">平均晚</th><th class="n">修正</th><th class="n">採用</th><th></th></tr>
+{% for code, L in stats.items() %}<tr><td>{{ sups[code] }}</td><td class="n">{{ L.base }}</td>
+  <td class="small">{% for b in L.batches %}{{ b.rv }} 晚 {{ b.late }} 天{% if not loop.last %}、{% endif %}{% endfor %}</td>
+  <td class="n">{{ '%.2f'|format(L.avg_delay) if L.avg_delay is not none else '—' }}</td><td class="n">{{ '+%d'|format(L.correction) if L.correction else '0' }}</td>
+  <td class="n"><b>{{ L.days }}</b></td><td class="small muted">{{ L.review }}</td></tr>{% endfor %}</table>
+<p class="hint">店家自己要求延後或分批的（備註寫「店家要求」「我方要求」「老闆娘說…」等）不算供應商的帳 [11:39]。平均晚 3 天以上才修正。</p>
+
+<h2>最近的改到貨日</h2>
+<table class="tbl small"><tr><th>時間</th><th>採購單</th><th>品項</th><th>原到貨</th><th>新到貨</th><th>原因</th><th>先送</th><th>採用的處理方式</th></tr>
+{% for c in changes %}<tr><td>{{ fmt_ts(c.created_at) }}</td><td><a href="/po/{{ c.po_id }}">{{ c.po_id }}</a></td><td>{{ c.product_id or '整張' }}</td>
+  <td>{{ c.old_eta or '' }}</td><td>{{ c.new_eta or '' }}</td><td>{{ c.reason }}</td><td>{{ c.first_qty or '' }}</td><td>{{ c.remedy or '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">沒有紀錄</td></tr>{% endfor %}</table>
+{% endblock %}

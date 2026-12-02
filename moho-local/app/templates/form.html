@@ -28,6 +28,13 @@
     </form>
   </div>
 </div>
+<div class="mobile" style="margin-top:14px"><div class="m-head">我的訂單<small>{{ cust.name }}</small></div><div class="m-body">
+  {% for o in mine %}<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0">
+    <span>{{ o.id }}・{{ fmt_date(o.pickup_date) }}・{{ o.n }} 項</span>
+    <form method="post" action="/form/reschedule" class="row"><input type="hidden" name="c" value="{{ cust.id }}"><input type="hidden" name="order_id" value="{{ o.id }}">
+      <input type="date" name="new_date" required style="width:140px"><button class="btn small">申請改期</button></form></div>
+  {% else %}<p class="muted">沒有還沒取貨的訂單</p>{% endfor %}
+  <p class="small muted">只看得到自己的單；改期要何小姐核准才生效（規格書 6.5）。</p></div></div>
 <p class="hint center">規格書 6.2：只比對主檔品名、不設別名；先比「包含」，沒有結果再逐字比對（一半以上的字相符）。</p>
 {% endblock %}
 {% block scripts %}

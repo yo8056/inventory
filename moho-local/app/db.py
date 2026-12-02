@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   status TEXT,          -- 整理中 | 待確認 | 已送確認 | 客戶已確認 | 客戶要修改 | 已核准 | 已作廢
   source TEXT,          -- line | form
   ai_status TEXT,       -- ok | failed | mock | form
-  pickup_text TEXT, pickup_date TEXT, pickup_issue TEXT,
+  pickup_text TEXT, pickup_date TEXT, pickup_issue TEXT, pickup_suggested INTEGER DEFAULT 0,
   parent_order_id TEXT, order_id TEXT,
   notes TEXT,           -- JSON list of notes shown on the draft
   edited_by_store INTEGER DEFAULT 0,
@@ -65,10 +65,12 @@ CREATE TABLE IF NOT EXISTS draft_lines (
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, customer_id TEXT, order_date TEXT, pickup_date TEXT,
   delivery TEXT, status TEXT, source TEXT, draft_id INTEGER, version INTEGER DEFAULT 1,
-  created_at TEXT);
+  created_at TEXT, pickup_status TEXT, pickup_by TEXT, pickup_closed_at TEXT, discount REAL DEFAULT 0,
+  discount_reason TEXT, note TEXT);
 
 CREATE TABLE IF NOT EXISTS order_lines (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, product_id TEXT, qty INTEGER, unit TEXT);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, product_id TEXT, qty INTEGER, unit TEXT,
+  picked REAL, price REAL);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +93,62 @@ CREATE TABLE IF NOT EXISTS llm_calls (
   draft_id INTEGER, input_hash TEXT, prompt TEXT, output TEXT, ok INTEGER, error TEXT,
   duration_ms INTEGER, cost_usd REAL, created_at TEXT);
 
+-- ---------- inventory & replenishment (spec ch.4, 7-18) ----------
+CREATE TABLE IF NOT EXISTS pos_imports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, filename TEXT, sha TEXT, imported_at TEXT, rows INTEGER,
+  kept INTEGER, dup_rows INTEGER, date_from TEXT, date_to TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS pos_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, import_id INTEGER, line_no INTEGER, date TEXT, time TEXT,
+  receipt TEXT, product_id TEXT, name TEXT, qty REAL, price REAL, amount REAL, note TEXT,
+  excluded INTEGER DEFAULT 0, exclude_reason TEXT, UNIQUE(date, time, receipt, product_id, line_no));
+CREATE INDEX IF NOT EXISTS ix_pos_date ON pos_lines(date, product_id);
+CREATE TABLE IF NOT EXISTS festivals (name TEXT, lunar TEXT, date TEXT, weekday TEXT, is_bai INTEGER, note TEXT);
+CREATE TABLE IF NOT EXISTS coef_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, start TEXT, end TEXT, categories TEXT, factor REAL, note TEXT);
+CREATE TABLE IF NOT EXISTS arrivals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, rv TEXT, po TEXT, supplier TEXT, product_id TEXT, name TEXT,
+  ordered_cases REAL, received_cases REAL, eta TEXT, actual TEXT, actual_raw TEXT, remark TEXT, cause TEXT);
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id TEXT PRIMARY KEY, supplier_code TEXT, order_date TEXT, eta TEXT, status TEXT, version INTEGER DEFAULT 1,
+  approved_version INTEGER, approved_at TEXT, approved_by TEXT, sent_at TEXT, mail_id INTEGER, source TEXT,
+  note TEXT, known_over_capacity INTEGER DEFAULT 0, created_at TEXT);
+CREATE TABLE IF NOT EXISTS po_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, po_id TEXT, product_id TEXT, cases REAL, case_qty INTEGER,
+  unit_cost REAL, received_qty REAL DEFAULT 0, eta TEXT);
+CREATE TABLE IF NOT EXISTS po_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, po_id TEXT, product_id TEXT, old_eta TEXT, new_eta TEXT, reason TEXT,
+  first_qty REAL, remedy TEXT, created_at TEXT, actor TEXT);
+CREATE TABLE IF NOT EXISTS batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id TEXT, lot TEXT, arrival TEXT, expiry TEXT,
+  owner TEXT DEFAULT 'store', clearance INTEGER DEFAULT 0, source TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS inv_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, date TEXT, ts TEXT, type TEXT, product_id TEXT,
+  batch_id INTEGER, qty REAL, ref TEXT, actor TEXT, note TEXT, cost REAL);
+CREATE INDEX IF NOT EXISTS ix_ev_prod ON inv_events(product_id, date);
+CREATE TABLE IF NOT EXISTS holds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, customer_id TEXT, product_id TEXT, qty REAL,
+  due_date TEXT, released REAL DEFAULT 0, created_at TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS reschedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, old_date TEXT, new_date TEXT, status TEXT, reason TEXT,
+  source_msg INTEGER, created_at TEXT, decided_at TEXT, decided_by TEXT);
+CREATE TABLE IF NOT EXISTS consign_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, festival TEXT, product_id TEXT, received REAL,
+  wholesale REAL, retail REAL, returned REAL, adjust REAL DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT, dedup_key TEXT UNIQUE, to_addr TEXT, subject TEXT,
+  body TEXT, attachments TEXT, status TEXT, error TEXT, created_at TEXT, sent_at TEXT, reason TEXT);
+CREATE TABLE IF NOT EXISTS files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, day TEXT, version INTEGER, path TEXT, sha TEXT,
+  created_at TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS store_settings (key TEXT PRIMARY KEY, value TEXT, version INTEGER, effective TEXT,
+  updated_by TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS settings_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT, old TEXT, new TEXT, version INTEGER, actor TEXT, ts TEXT);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, actor TEXT, action TEXT, target TEXT, before TEXT, after TEXT);
+CREATE TABLE IF NOT EXISTS forecast_snapshots (
+  made_on TEXT, day TEXT, product_id TEXT, rule REAL, weekday REAL, PRIMARY KEY (made_on, day, product_id));
+CREATE TABLE IF NOT EXISTS bindings (code TEXT PRIMARY KEY, role TEXT, name TEXT, bound INTEGER DEFAULT 0, created_at TEXT);
 CREATE TABLE IF NOT EXISTS action_cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, did TEXT, changes TEXT, effects TEXT,
   created_at TEXT);

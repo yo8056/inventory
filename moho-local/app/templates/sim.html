@@ -66,6 +66,11 @@
   </form>
   <p class="hint">讀取 參考資料/LINE訊息匯出_0601-0913.txt 的某一天；同一則訊息不會重複匯入。</p>
 
+  <div class="pane-title">店家的 LINE（何太太／何小姐收到的推播）</div>
+  {% for m in staff %}<div class="small" style="background:var(--chat);border-radius:8px;padding:6px 8px;margin-bottom:6px">
+    <b>{{ m.to_addr }}</b> <span class="muted">{{ fmt_ts(m.sent_at) }}・{{ m.status }}</span><div style="white-space:pre-wrap">{{ m.body[:160] }}</div></div>
+  {% else %}<p class="hint">還沒有推播。晨報與「需處理」通知會推給已綁定的人。</p>{% endfor %}
+
   <div class="pane-title">手機表單</div>
   <a class="btn wide" href="/form?c={{ cust.id }}">從圖文選單開啟手機表單 →</a>
 </aside>

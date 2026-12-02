@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}晨報{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>晨報</h1><span class="muted">每天 {{ cfg.time }} 啟動一次，算完立刻寄出（本機用程式內排程代替 Cloud Scheduler）[13:29]</span></div>
+<div class="grid2">
+  <div class="card"><h3>Email 預覽</h3><pre style="white-space:pre-wrap;font:inherit">{{ body }}</pre>
+    <p class="small muted">附件：預警明細_YYYYMMDD.xlsx（8 欄）、補貨建議表_YYYYMMDD.xlsx。教學設定：收件人鎖定測試信箱。</p></div>
+  <div class="card"><h3>LINE 摘要預覽（給何太太）[13:59]</h3><pre style="white-space:pre-wrap;font:inherit;background:var(--chat);padding:10px;border-radius:10px">{{ line }}</pre>
+    <h3>LINE 綁定</h3>
+    <table class="tbl small">{% for b in binds %}<tr><td>{{ b.name }}</td><td>{{ '已綁定' if b.bound else '未綁定' }}</td>
+      <td>{% if not b.bound %}綁定碼 <b>{{ b.code }}</b>
+        <form method="post" action="/bind" class="row"><input type="hidden" name="name" value="{{ b.name }}"><input name="code" placeholder="輸入綁定碼" class="num"><button class="btn small">模擬{{ b.name }}輸入</button></form>{% endif %}</td></tr>{% endfor %}</table>
+    <p class="small muted">何太太加入門市官方帳號好友後，輸入何小姐在這裡看到的綁定碼一次即可；未綁定收不到任何內容。</p></div>
+</div>
+<form method="post" action="/morning/run" class="row card">
+  <button class="btn primary">手動試算並寄出</button>
+  <label class="small"><input type="checkbox" name="resend" value="1"> 補寄（今天已寄過）</label>
+  <input name="reason" placeholder="補寄原因（補寄時必填）">
+  <span class="small muted">Email 與 LINE 共用唯一鍵「店別＋寄送日＋晨報」，重跑不會重寄。</span>
+</form>
+<h2>預警明細（{{ res.alerts|length }} 筆）</h2>
+<table class="tbl small"><tr><th>預警類型</th><th>日期</th><th>品項編號</th><th>品名</th><th>供應商</th><th class="n">數量</th><th>說明</th><th>建議處理</th></tr>
+{% for a in res.alerts %}<tr><td>{{ a.type }}</td><td>{{ a.date }}</td><td>{{ a.pid }}</td><td>{{ a.name }}</td><td>{{ a.supplier }}</td><td class="n">{{ a.qty }}</td>
+  <td class="small">{{ a.desc }}</td><td class="small">{{ a.action }}</td></tr>{% endfor %}</table>
+<h2>寄送紀錄</h2>
+<table class="tbl small"><tr><th>時間</th><th>管道</th><th>收件</th><th>狀態</th><th>原因</th></tr>
+{% for s in sent %}<tr><td>{{ fmt_ts(s.sent_at) }}</td><td>{{ 'Email' if s.channel == 'email' else 'LINE' }}</td><td>{{ s.to_addr }}</td>
+  <td>{{ s.status }}</td><td>{{ s.reason or '' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">還沒寄過</td></tr>{% endfor %}</table>
+{% endblock %}

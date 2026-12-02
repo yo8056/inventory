@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}店家設定{% endblock %}
+{% block content %}
+{% set S = {} %}{% for r in rows %}{% set _ = S.update({r.key: r.value}) %}{% endfor %}
+<div class="pagehead"><h1>店家設定</h1>
+  <a class="btn" href="/settings.xlsx">匯出 Excel 設定檔</a>
+  <form method="post" action="/settings/import" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx" required><button class="btn">匯入</button></form></div>
+<p class="hint">所有規則都從這裡讀，不寫死睦和的數字；其他店家導入時只要改設定（規格書 5.3、16）。每次變更記錄版次、生效日與修改人。</p>
+<form method="post" action="/settings">
+<div class="grid2">
+  <div class="card"><h3>七月 ×1.3 適用品類（素料）[08:13]</h3>
+    {% for c in cats if c != '拜拜糕粿' %}<label class="small" style="display:inline-block;width:48%"><input type="checkbox" name="sucai_{{ c }}" {{ 'checked' if c in S.sucai_categories }}> {{ c }}</label>{% endfor %}
+    <p class="small muted">素三牲另有 ×5，取大值不受影響。拜拜糕粿不適用。</p></div>
+  <div class="card"><h3>即期門檻（天）[07:28]</h3>
+    <table class="tbl small"><tr><th>品類</th><th class="n">保存天數（最短）</th><th>門檻</th><th></th></tr>
+    {% for c in cats if c != '拜拜糕粿' %}{% set t = S.expiry_threshold.get(c) %}<tr><td>{{ c }}</td><td class="n">{{ shelf[c] }}</td>
+      <td><input name="thr_{{ c }}" type="number" class="num" value="{{ t if t is not none else '' }}"></td>
+      <td>{% if t is none or t >= shelf[c] %}<span class="tag yellow">需填寫</span>{% endif %}</td></tr>{% endfor %}</table>
+    <p class="small muted">門檻大於等於保存天數時標「需填寫」；未填前，該品類不判即期、不套冷藏上限，理由註明「即期上限未套用」。</p></div>
+  <div class="card"><h3>安全量天數 [05:53]</h3>
+    {% for k in ['冷凍','常溫','冷藏'] %}<label class="small">{{ k }} <input name="sd_{{ k }}" type="number" class="num" value="{{ S.safety_days[k] }}"> 天</label>　{% endfor %}</div>
+  <div class="card"><h3>冷凍庫 [04:13]</h3>
+    容量 <input name="cap" type="number" class="num" value="{{ S.freezer.capacity }}"> 箱　預警 <input name="warn" type="number" class="num" value="{{ S.freezer.warn }}"> 箱</div>
+  <div class="card"><h3>晨報與信件</h3>
+    時間 <input name="mtime" value="{{ S.morning.time }}" class="num">　測試信箱 <input name="inbox" value="{{ S.test_inbox }}">
+    <p class="small muted">LINE 收件人：{{ S.morning.line_to|join('、') }}（必收），{{ S.morning.line_optional|join('、') }}（選用）。綁定在 <a href="/morning">晨報</a> 頁。</p></div>
+  <div class="card"><h3>商品群組與預估模型</h3>
+    <p class="small">{% for k, v in S.groups.items() %}{{ k }} 1 組＝{{ v|join('、') }}各 1 [03:03]{% endfor %}</p>
+    <p class="small">預估模型：{% for k, v in S.forecast_model.items() %}{{ k }}＝{{ '星期係數版' if v == 'weekday' else '規則版' }}；{% else %}全部規則版{% endfor %}（到 <a href="/forecast">需求預估</a> 切換）</p></div>
+</div>
+<button class="btn primary big" style="margin-top:12px">儲存設定</button>
+</form>
+
+<h2>節日係數 [08:13–09:33]</h2>
+<table class="tbl small"><tr><th>名稱</th><th>起</th><th>訖</th><th>品類（逗號分隔；@素料＝依上面勾選；@品名＝單一品名）</th><th class="n">倍數</th><th></th></tr>
+{% for r in rules %}<tr><form method="post" action="/settings/rule"><input type="hidden" name="rid" value="{{ r.id }}">
+  <td><input name="name" value="{{ r.name }}"></td><td><input type="date" name="start" value="{{ r.start }}"></td><td><input type="date" name="end" value="{{ r.end }}"></td>
+  <td><input name="categories" value="{{ r.categories|replace('[','')|replace(']','')|replace('"','') }}" style="width:100%"></td>
+  <td><input name="factor" type="number" step="0.1" class="num" value="{{ r.factor }}"></td><td><button class="btn small">存</button></td></form></tr>{% endfor %}
+<tr><form method="post" action="/settings/rule"><td><input name="name" placeholder="新增：名稱" required></td><td><input type="date" name="start" required></td><td><input type="date" name="end" required></td>
+  <td><input name="categories" placeholder="例：堅果, 素三牲" style="width:100%" required></td><td><input name="factor" type="number" step="0.1" class="num" required></td><td><button class="btn small">新增</button></td></form></tr>
+</table>
+<p class="hint">同一天多個係數取最大值、不相乘；過年前兩週的起訖日待店家核定（21.1 #2）。</p>
+
+<h2>變更紀錄</h2>
+<table class="tbl small"><tr><th>時間</th><th>設定</th><th>版次</th><th>修改人</th><th>新值</th></tr>
+{% for h in hist %}<tr><td>{{ fmt_ts(h.ts) }}</td><td>{{ h.key }}</td><td>{{ h.version }}</td><td>{{ h.actor }}</td><td class="small">{{ h.new[:120] }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">都是預設值</td></tr>{% endfor %}</table>
+
+<h2>導入設定一覽 <small class="muted">其他店家導入時要設定的參數（規格書 16）</small></h2>
+<ul class="small"><li>冷凍庫容量與預警比例</li><li>安全量天數</li><li>即期門檻</li><li>素料品類</li><li>節日係數與起訖日</li><li>晨報時間與收件人</li><li>品項主檔、供應商表（前置天數、叫貨日）、批發客戶設定（慣用廠）</li></ul>
+{% endblock %}

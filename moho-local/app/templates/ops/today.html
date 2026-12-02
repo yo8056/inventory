@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}今日{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>今日 {{ today }}</h1>
+  <span class="muted">何小姐每天三段工作：開店前看晨報 → 收貨時確認到貨 → 打烊作業（規格書 2.2）</span></div>
+
+<div class="kpis">
+  <a class="kpi {{ 'bad' if fz[1].peak > cfg.capacity else 'warn' if fz|selectattr('peak','gt',cfg.warn)|list else '' }}" href="/freezer">
+    <small>冷凍庫（今晚／7 天最高）</small><b>{{ ctx.freezer_now() }} → {{ fz|map(attribute='peak')|max }}</b> <small>／{{ cfg.capacity }} 箱</small></a>
+  <a class="kpi {{ 'warn' if sugs }}" href="/replenish"><small>今天建議叫貨</small><b>{{ sugs|selectattr('cases')|list|length }}</b> <small>項</small></a>
+  <a class="kpi {{ 'bad' if res.overdue }}" href="/purchasing"><small>在途逾期</small><b>{{ res.overdue|length }}</b> <small>張</small></a>
+  <a class="kpi {{ 'warn' if res.near }}" href="/expiry"><small>即期／過期批次</small><b>{{ res.near|length }}／{{ res.expired|length }}</b></a>
+  <a class="kpi {{ 'warn' if drafts_open }}" href="/drafts"><small>訂單草稿待處理</small><b>{{ drafts_open }}</b></a>
+  <a class="kpi" href="/pickups"><small>今日取貨</small><b>{{ pick|length }}</b> <small>張</small></a>
+</div>
+
+<div class="grid2">
+  <div class="card">
+    <h3>① 開店前：晨報</h3>
+    {% if morning %}<p>✓ {{ morning.created_at[11:16] }} 已寄出（{{ morning.status }}）。<a href="/outbox?id={{ morning.id }}">看信件</a></p>
+    {% else %}<p class="muted">今天的晨報還沒寄。排程 {{ cfg and '' }}07:50 自動執行，也可以 <a href="/morning">手動試算</a>。</p>{% endif %}
+    <ul class="small">
+      {% for k in ['缺貨風險','即期品','在途逾期','延誤','冷凍庫將滿','過期未處理','取貨未確認'] %}
+      <li>{{ k }}：<b>{{ counts[k] }}</b> 筆</li>{% endfor %}
+    </ul>
+  </div>
+  <div class="card">
+    <h3>② 收貨時：確認到貨</h3>
+    {% set due = res.overdue %}
+    <p>今天預計到貨或逾期的採購單，到 <a href="/purchasing">採購與在途</a> 按「到貨登記」，只要改實收量、填到期日。</p>
+    {% if due %}<ul class="small">{% for o in due %}<li><a href="/po/{{ o.id }}">{{ o.id }}</a> {{ o.supplier }} {{ o.cases|round(0)|int }} 箱，晚 {{ o.days_late }} 天</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="card">
+    <h3>③ 打烊時</h3>
+    <p>上傳 POS → 確認今日取貨 → 處理即期與過期 → 完成。<a class="btn small primary" href="/close">打烊作業</a></p>
+  </div>
+  <div class="card">
+    <h3>今天要叫的貨</h3>
+    {% if sugs %}<table class="tbl small">{% for s in sugs[:8] %}<tr><td>{{ s.name }}</td><td>{{ s.supplier }}</td>
+      <td class="n">{% if s.manual %}<span class="tag yellow">交何小姐判斷</span>{% else %}{{ s.cases }} 箱{% endif %}</td>
+      <td>{% if s.latest_order and s.latest_order <= ctx.today %}<span class="tag red">今天最晚</span>{% endif %}</td></tr>{% endfor %}</table>
+    <a href="/replenish">看全部與理由 →</a>{% else %}<p class="muted">今天不用叫貨。</p>{% endif %}
+  </div>
+</div>
+
+{% if reschedules %}<div class="flash info">有 {{ reschedules|length }} 筆客戶改期申請待核准。<a href="/reschedules">處理</a></div>{% endif %}
+
+<h2>冷凍庫接下來 7 天</h2>
+<table class="tbl small">
+  <tr><th>日期</th>{% for r in fz %}<th class="n">{{ fmt_date(r.day) }}</th>{% endfor %}</tr>
+  <tr><td>收貨尖峰</td>{% for r in fz %}<td class="n {{ 'cell-out' if r.peak > cfg.capacity else 'cell-low' if r.peak > cfg.warn }}">{{ r.peak }}</td>{% endfor %}</tr>
+  <tr><td>打烊</td>{% for r in fz %}<td class="n">{{ r.close }}</td>{% endfor %}</tr>
+</table>
+{% endblock %}

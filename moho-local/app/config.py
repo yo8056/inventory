@@ -24,9 +24,12 @@ DEFAULTS = {
     "stt_provider": os.environ.get("STT_PROVIDER", "auto"),  # auto | whisper | manual
     "whisper_model": os.environ.get("WHISPER_MODEL", "small"),
     "confirm_wait_hours": os.environ.get("CONFIRM_WAIT_HOURS", "2"),
+    "scheduler": os.environ.get("SCHEDULER", "on"),  # 07:50 晨報排程 on | off
 }
 
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
+DEMO_ACTIVE = False          # 示範模式：DB_PATH 暫時指向副本
+MAIN_DB_PATH = DB_PATH
 STORE_NAME = "睦和素食商行"
 
 

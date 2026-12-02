@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}冷凍庫{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>冷凍庫庫容</h1><span class="muted">容量 {{ cfg.capacity }} 箱，{{ cfg.warn }} 箱預警（九成）[04:13]</span></div>
+<p class="hint">每個冷凍品號把實物包數換成箱數（不滿一箱算一箱）再加總；計入還沒出貨的批發單、在途貨（預計到貨日入庫）與客戶寄放。
+  收貨尖峰＝假設先收貨後出貨，一天最滿的時候。逾期在途視為今天到 [04:33]。</p>
+<table class="tbl small">
+  <tr><th>日期</th><th class="n">收貨尖峰</th><th class="n">打烊結存</th><th style="width:40%">占用</th><th>狀態</th></tr>
+  {% for r in fz %}<tr><td>{{ fmt_date(r.day) }}</td><td class="n"><b>{{ r.peak }}</b></td><td class="n">{{ r.close }}</td>
+    <td><div class="bar"><i class="{{ 'bad' if r.peak > cfg.capacity else 'warn' if r.peak > cfg.warn }}" style="width:{{ [r.peak / cfg.capacity * 100, 100]|min }}%"></i></div></td>
+    <td>{% if r.peak > cfg.capacity %}<span class="tag red">超容 {{ r.peak - cfg.capacity }} 箱</span>{% elif r.peak > cfg.warn %}<span class="tag yellow">預警</span>{% else %}正常{% endif %}</td></tr>{% endfor %}
+</table>
+
+<h2>延後建議 <small class="muted">解決「冷凍庫快滿時要想叫哪一家晚點送」[14:54]</small></h2>
+{% if not plan %}<p class="muted">接下來 14 天的收貨尖峰都在 {{ cfg.warn }} 箱以內，不用延後。</p>
+{% else %}
+<div class="card">
+  <p><b>{{ fmt_date(plan.day) }}</b> 收貨尖峰 {{ plan.before }} 箱，超過 {{ plan.warn }} 箱。
+    {% if plan.moves %}照下面的建議延後，尖峰可降到 <b>{{ plan.after }}</b> 箱{% if plan.remaining %}，仍超出 {{ plan.remaining }} 箱，請自行協調{% endif %}。
+    {% else %}沒有可以延後的在途貨（延後會讓品項低於安全量），請自行協調。{% endif %}</p>
+  {% for g in plan.groups %}
+  <div class="card" style="background:#faf8f3;margin:8px 0">
+    <b>{{ g.text }}</b>
+    <div class="small muted">這些品項延到新日期前都不會低於安全量；新日期當天的尖峰也不超過 {{ plan.warn }} 箱。</div>
+    <div class="row" style="margin-top:6px"><textarea readonly rows="2" style="flex:1;font:inherit">{{ g.message }}</textarea>
+      <button class="btn small" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent='已複製'">複製給供應商</button></div>
+  </div>
+  {% endfor %}
+  {% if plan.moves %}
+  <form method="post" action="/freezer/adopt">
+    {% for m in plan.moves %}<input type="hidden" name="line" value="{{ m.line.id }}">{% endfor %}
+    <button class="btn primary">採納：登錄新的到貨日</button>
+    <span class="muted small">原因自動帶入「我方要求延後」，不計入供應商延誤統計。</span>
+  </form>{% endif %}
+  <details class="calc"><summary>候選與可延天數</summary>
+    <table class="tbl small"><tr><th>採購單</th><th>品項</th><th class="n">箱</th><th>原到貨</th><th>最晚可收</th><th class="n">可延天數</th></tr>
+    {% for c in plan.candidates %}<tr><td>{{ c.po }}</td><td>{{ c.name }}</td><td class="n">{{ c.cases }}</td><td>{{ fmt_date(c.eta) }}</td>
+      <td>{{ fmt_date(c.latest) }}</td><td class="n">{{ c.can_delay }}</td></tr>{% endfor %}</table>
+    <p class="small">挑選順序：可延天數多的先、其次箱數多的；一筆一筆加，直到超容日降到 {{ plan.warn }} 箱以下。</p></details>
+</div>
+{% endif %}
+{% endblock %}

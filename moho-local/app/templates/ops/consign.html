@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}寄售糕粿{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>寄售糕粿 <small class="muted">巧洋寄放，不是店家買斷的貨 [00:58]</small></h1></div>
+<p class="hint">只在五大節的拜拜日進貨（中元是七月十五）[10:10]。不計安全量、不提醒即期、不計入冷凍庫、不套七月 ×1.3。
+  第一期只做數量對帳；抽成與款項結算待和供應商另外約定。</p>
+{% set plan = data.plan %}
+{% if plan %}
+<div class="card">
+  <h3>下一個拜拜日：{{ plan.festival.name }} {{ plan.festival.date }}</h3>
+  {% if not plan.found %}<div class="flash info">沒有上一次「{{ plan.festival.name.split('（')[0] }}」的門市銷售紀錄，請何小姐自行決定進貨量（規格書 14）。</div>{% endif %}
+  <table class="tbl small"><tr><th>品項</th><th class="n">已確認批發</th><th class="n">上次同節門市銷量</th><th class="n">建議進貨</th></tr>
+  {% for i in plan['items'] %}<tr><td>{{ i.name }}</td><td class="n">{{ i.whole|int }}</td><td class="n">{{ i.last_retail|int if i.last_retail is not none else '無紀錄' }}</td>
+    <td class="n">{{ i.suggest|int if plan.found else '請自行決定' }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+<h2>台帳 <small class="muted">單批期末＝實收－批發交付－零售售出－退回±有依據的調整</small></h2>
+<table class="tbl small"><tr><th>日期</th><th>拜拜日</th><th>品項</th><th class="n">實收</th><th class="n">批發</th><th class="n">零售</th><th class="n">退回</th><th class="n">調整</th><th class="n">期末</th><th></th></tr>
+{% for r in data.rows %}<tr><td>{{ r.date }}</td><td>{{ r.festival }}</td><td>{{ r.name }}</td><td class="n">{{ r.received|int }}</td><td class="n">{{ r.wholesale|int }}</td>
+  <td class="n">{{ r.retail|int }}</td><td class="n">{{ r.returned|int }}</td><td class="n">{{ (r.adjust or 0)|int }}</td><td class="n"><b>{{ r.closing|int }}</b></td>
+  <td>{% if r.ok %}<span class="tag green">對得上</span>{% else %}<span class="tag red">待核</span>{% endif %}</td></tr>{% endfor %}</table>
+<h3>登錄一筆</h3>
+<form method="post" action="/consign" class="row card">
+  <input type="date" name="day" required><input name="festival" placeholder="拜拜日（例：中秋）" required>
+  <select name="pid">{% for p in products %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
+  實收<input name="received" type="number" class="num"> 批發<input name="wholesale" type="number" class="num"> 零售<input name="retail" type="number" class="num">
+  退回<input name="returned" type="number" class="num"> 調整<input name="adjust" type="number" class="num" value="0"><input name="note" placeholder="調整依據">
+  <button class="btn small">記錄</button></form>
+{% endblock %}

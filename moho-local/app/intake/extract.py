@@ -1,7 +1,7 @@
 """Turn the LLM result into draft lines and run the program checks (spec 6.1 檢核規則, 6.6 levels)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from .. import db
 from .catalog import Catalog
@@ -92,9 +92,15 @@ def build(result: dict, msgs: dict[int, dict], customer_id: str, cat: Catalog,
         lines.append(ln)
 
     rep = result.get("repeat_last")
+    last_order = None
     if rep:
-        last = db.q1("SELECT * FROM orders WHERE customer_id=? AND status NOT IN ('已取消') "
-                     "ORDER BY order_date DESC, created_at DESC LIMIT 1", (customer_id,))
+        # the customer's last order placed *before* this message (matters when importing old messages)
+        rmsg = msgs.get(rep.get("msg_id")) or {}
+        ts = rmsg.get("created_at") or db.now_iso()
+        last = db.q1("SELECT * FROM orders WHERE customer_id=? AND status NOT IN ('已取消') AND "
+                     "(order_date < ? OR (order_date = ? AND source != '歷史紀錄' AND created_at < ?)) "
+                     "ORDER BY order_date DESC, created_at DESC LIMIT 1", (customer_id, ts[:10], ts[:10], ts))
+        last_order = last
         if last:
             for ol in db.q("SELECT * FROM order_lines WHERE order_id=?", (last["id"],)):
                 p = cat.product(ol["product_id"])
@@ -133,9 +139,17 @@ def build(result: dict, msgs: dict[int, dict], customer_id: str, cat: Catalog,
         pmsg = msgs.get(lines[0]["evidence_msg_id"])
     base_day = date.fromisoformat(pmsg["created_at"][:10]) if pmsg else db.today()
     pdate, pissue = parse_pickup(ptext, base_day)
+    suggested = False
+    if not pdate and rep and last_order is not None and last_order.get("pickup_date"):
+        # 店方決議：「跟上次一樣」沒說日期 → 依上一張訂單的取貨星期建議，何小姐確認後才算數
+        rday = date.fromisoformat((msgs.get(rep.get("msg_id")) or {}).get("created_at", base_day.isoformat())[:10])
+        wd = date.fromisoformat(last_order["pickup_date"]).weekday()
+        pdate = rday + timedelta(days=(wd - rday.weekday()) % 7 or 7)
+        pissue = f"客戶沒說日期；上一張訂單（{last_order['id']}）是星期{db.WEEKDAYS[wd]}取貨，建議 {db.fmt_date(pdate)}，請確認"
+        suggested = True
     return {"lines": lines, "notes": notes, "pickup_text": ptext,
             "pickup_date": pdate.isoformat() if pdate else None, "pickup_issue": pissue,
-            "intents": intents, "suspicious": suspicious}
+            "pickup_suggested": suggested, "intents": intents, "suspicious": suspicious}
 
 
 def reapply(line: dict, product_id: str | None, cat: Catalog, customer_id: str) -> None:

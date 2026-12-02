@@ -20,6 +20,7 @@
         {% for v, t in [('auto','自動（有 Whisper 就用）'),('whisper','Whisper'),('manual','模擬辨識文字')] %}
         <option value="{{ v }}" {{ 'selected' if settings.stt_provider == v }}>{{ t }}</option>{% endfor %}
       </select></label>
+    <label>07:50 晨報排程<select name="scheduler"><option value="on" {{ 'selected' if settings.scheduler == 'on' }}>開（重啟後生效）</option><option value="off" {{ 'selected' if settings.scheduler == 'off' }}>關</option></select></label>
     <label>Whisper 模型<input name="whisper_model" value="{{ settings.whisper_model }}"></label>
     <button class="btn primary">儲存</button>
   </form>
@@ -31,6 +32,11 @@
       <tr><th>教學資料</th><td><code>{{ data_dir }}</code></td></tr>
       <tr><th>資料庫</th><td><code>{{ db_path }}</code></td></tr>
     </table>
+    <h3>備份與復原（規格書 19）</h3>
+    <form method="post" action="/backup" class="row"><button class="btn">備份資料庫</button></form>
+    {% if backups %}<form method="post" action="/restore-verify" class="row"><select name="name">{% for b in backups %}<option>{{ b }}</option>{% endfor %}</select>
+      <button class="btn">還原到獨立環境並核對數字</button></form>{% endif %}
+    <p class="small"><a href="/audit">稽核紀錄</a>・<a href="/demo">示範模式</a>・<a href="/intro">接單體驗說明</a></p>
     <h3>重設</h3>
     <form method="post" action="/dev/reset" onsubmit="return confirm('清空所有訊息、草稿、本機訂單和寫法對應表，重新載入教學資料？（設定會保留）')">
       <button class="btn danger">清空並重新載入教學資料</button>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}打烊作業{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>打烊作業 {{ fmt_date(day) }}</h1>
+  {% if closed %}<span class="status s-已核准">今天已打烊</span>{% endif %}</div>
+{% if request.query_params.get('card') %}{% set card = request.query_params.get('card') %}{% endif %}
+<ol class="steps">
+  <li class="{{ 'done' if has_pos.n }}">
+    <b>上傳當日 POS CSV</b>（每天閉店匯出一次）
+    {% if has_pos.n %}<div>✓ 已有 {{ has_pos.n }} 列、淨銷 {{ '%.0f'|format(has_pos.q or 0) }} 件。</div>{% endif %}
+    <form method="post" action="/close/upload" enctype="multipart/form-data" class="row">
+      <input type="file" name="file" accept=".csv" required> <button class="btn">上傳</button>
+    </form>
+    <form method="post" action="/close/simulate" class="row"><button class="btn small">示範：依預估產生今天的模擬 POS</button></form>
+    <details class="calc"><summary>匯入規則</summary><ul class="small">
+      <li>同一天整份重複匯出會被略過（例如 8/3 重匯的 86 列），同一張單裡合法的兩列同品交易不受影響。</li>
+      <li>負數退貨保留並扣回；「大量採購」標記保留，預設計入日均，可以到 <a href="/pos">POS 匯入紀錄</a> 逐筆排除。</li>
+      <li>相同檔案再匯一次，庫存和需求不變。</li></ul></details>
+  </li>
+  <li class="{{ 'done' if closed }}">
+    <b>確認今日取貨</b>：只處理例外（沒來拿、只拿一部分），其他按完成時一次轉成已取。
+    <table class="tbl small">{% for o in pick %}<tr><td>{{ o.customer }}</td><td>{{ o.id }}</td><td>{{ o.delivery }}</td>
+      <td><span class="status">{{ o.pickup_status }}</span></td></tr>{% else %}<tr><td class="muted">今天沒有批發取貨</td></tr>{% endfor %}</table>
+    <a href="/pickups?day={{ day }}">標記例外 →</a>
+  </li>
+  <li>
+    <b>處理今日即期與過期</b>：即期 {{ near|length }} 批、過期 {{ expired|length }} 批。<a href="/expiry">處置 →</a>
+  </li>
+  <li class="{{ 'done' if closed }}">
+    <b>完成</b>：扣 POS 銷量、確認取貨、重算庫存、冷凍庫與補貨建議。
+    <form method="post" action="/close/finish"><button class="btn primary" {{ 'disabled' if closed or not has_pos.n }}>完成打烊</button></form>
+    {% if closed %}<form method="post" action="/close/next-day" class="row"><button class="btn">示範：進入隔天開店 →</button>
+      <span class="muted small">系統日期 +1；隔天 07:50 前沒確認的取貨會依預設轉已取</span></form>{% endif %}
+  </li>
+</ol>
+{% if request.query_params.get('card') %}
+  {% set ac = request.query_params.get('card') %}
+{% endif %}
+
+<h2>最近的 POS 匯入</h2>
+<table class="tbl small"><tr><th>時間</th><th>檔案</th><th class="n">讀到</th><th class="n">新增</th><th class="n">略過重複</th><th>期間</th></tr>
+{% for i in imports %}<tr><td>{{ fmt_ts(i.imported_at) }}</td><td>{{ i.filename }}</td><td class="n">{{ i.rows }}</td><td class="n">{{ i.kept }}</td>
+  <td class="n">{{ i.dup_rows }}</td><td>{{ i.date_from }}～{{ i.date_to }}</td></tr>{% endfor %}</table>
+{% endblock %}

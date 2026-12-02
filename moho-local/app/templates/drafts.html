@@ -8,22 +8,24 @@
     <a href="/drafts?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ label }}</a>{% endfor %}
   </div>
 </div>
-<div data-autorefresh="4000"></div>
+<div data-autorefresh="6000"></div>
 {% if busy %}<div class="flash info">🤖 正在處理：{% for c in busy %}{{ c.name }}{% if not loop.last %}、{% endif %}{% endfor %}（等客戶停止傳訊或 AI 整理中）</div>{% endif %}
-<table class="tbl">
-  <tr><th>#</th><th>客戶</th><th>狀態</th><th>取貨日</th><th>品項</th><th>錯字已更正</th><th>要問客戶</th><th>來源</th><th>更新</th></tr>
+
+<table class="tbl drafts">
+  <tr><th>客戶</th><th>下一步</th><th>取貨日</th><th>內容</th><th>來源</th><th>更新</th></tr>
   {% for r in rows %}
-  <tr class="rowlink" onclick="location.href='/drafts/{{ r.id }}'">
-    <td>{{ r.id }}</td><td><b>{{ r.customer }}</b>{% if r.parent_order_id %} <span class="tag">可能是追加</span>{% endif %}</td>
-    <td><span class="status s-{{ r.status }}">{{ r.status }}</span></td>
-    <td>{{ fmt_date(r.pickup_date) }}</td><td>{{ r.n_lines }}</td>
-    <td>{% if r.n_fix %}<span class="lv lv2">{{ r.n_fix }}</span>{% endif %}</td>
-    <td>{% if r.n_ask %}<span class="lv lv3">{{ r.n_ask }}</span>{% endif %}</td>
-    <td>{{ 'LINE' if r.source == 'line' else '表單' }}{% if r.ai_status == 'failed' %} <span class="tag red">AI 失敗</span>{% elif r.ai_status == 'mock' %} <span class="tag">規則版</span>{% endif %}</td>
-    <td>{{ fmt_ts(r.updated_at) }}</td>
+  <tr class="rowlink nk-{{ r.next_kind }}" onclick="location.href='/drafts/{{ r.id }}'">
+    <td><b>{{ r.customer }}</b><div class="muted small">#{{ r.id }}{% if r.parent_order_id and r.status != '已核准' %} · 可能是追加{% endif %}</div></td>
+    <td><span class="next {{ r.next_kind }}">{{ r.next }}</span>
+      {% if r.n_fix and r.status != '已核准' %}<div class="small muted">錯字已更正 {{ r.n_fix }} 項</div>{% endif %}</td>
+    <td>{{ fmt_date(r.pickup_date) }}</td>
+    <td class="summary">{{ r.summary or '—' }}</td>
+    <td>{{ 'LINE' if r.source == 'line' else '表單' }}{% if r.ai_status == 'failed' %} <span class="tag red">AI 失敗</span>{% endif %}</td>
+    <td class="small">{{ fmt_ts(r.updated_at) }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="9" class="empty">沒有草稿。到 LINE 模擬器傳一則訂單訊息試試。</td></tr>
+  <tr><td colspan="6" class="empty">沒有草稿。到 LINE 模擬器傳一則訂單訊息試試。</td></tr>
   {% endfor %}
 </table>
+<p class="hint">排序：要何小姐動手的在前面，再來是等客戶回覆的；同一類依取貨日。「（?）」表示還要問供應商。</p>
 {% endblock %}

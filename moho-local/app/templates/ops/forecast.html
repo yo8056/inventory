@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}需求預估{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>需求預估</h1></div>
+<div class="grid2">
+<div class="card">
+  <h3>28 個合格日（規格書 10.1）</h3>
+  <p>{{ qd[0] }} ～ {{ qd[-1] }}，共 {{ qd|length }} 天。{% if missing %}<span class="tag red">資料缺漏：{{ missing|join('、') }}</span>{% endif %}</p>
+  <p class="small muted">剔除：五大節、拜拜日、農曆七月整個月、七月結束後 14 天。往回補到滿 28 天。只算零售；批發另外加在當天需求。</p>
+  <details class="calc"><summary>這次剔除的日期（{{ skipped|length }} 天）</summary>
+    <p class="small">{% for d, why in skipped|dictsort %}{{ d[5:] }} {{ why }}{% if not loop.last %}；{% endif %}{% endfor %}</p></details>
+</div>
+<div class="card">
+  <h3>星期係數（規格書 10.5，設計）</h3>
+  <table class="tbl small"><tr><th></th>{% for w in '一二三四五六日' %}<th class="n">週{{ w }}</th>{% endfor %}<th class="n">合計</th></tr>
+  <tr><td>全店</td>{% for x in wd['_store'] %}<td class="n">{{ '%.2f'|format(x) }}</td>{% endfor %}<td class="n">{{ '%.2f'|format(wd['_store']|sum) }}</td></tr>
+  <tr><td>{{ pid }}</td>{% for x in wd[pid] %}<td class="n">{{ '%.2f'|format(x) }}</td>{% endfor %}<td class="n">{{ '%.2f'|format(wd[pid]|sum) }}</td></tr></table>
+  <p class="small muted">七個係數合計固定為 7：一週總需求和店家規則相同，只改變每天的分布。銷量太少的品項改用品類或全店係數。</p>
+</div>
+</div>
+
+<h2>節日係數（規格書 10.2）</h2>
+<table class="tbl small"><tr><th>期間</th><th>起訖</th><th>品類</th><th class="n">倍數</th><th>依據</th></tr>
+{% for r in rules %}<tr><td>{{ r.name }}</td><td>{{ r.start }}～{{ r.end }}</td><td>{{ r.cats|sort|join('、') }}</td><td class="n">×{{ r.factor }}</td><td class="small">{{ r.note }}</td></tr>{% endfor %}</table>
+<p class="hint">同一天碰到多個係數取最大值、不相乘 [09:21]；夏天不打折 [09:05]；初一十五、神明生日、冬至、尾牙不調整。可以在 <a href="/settings">店家設定</a> 修改。</p>
+
+<h2>品項日均 <small class="muted">完整精度計算，只在顯示時四捨五入</small></h2>
+<form class="row"><select name="pid" onchange="this.form.submit()">{% for p_id, p in ctx.products.items() %}<option value="{{ p_id }}" {{ 'selected' if p_id == pid }}>{{ p_id }} {{ p.name }}</option>{% endfor %}</select></form>
+{% set a = ctx.avgs[pid] %}
+<p>{{ ctx.products[pid].name }}：{{ '%g'|format(a.total) }} ÷ 28 = <b>{{ '%.2f'|format(a.value) }}</b> {{ ctx.products[pid].unit }}／天{% if a.note %}（{{ a.note }}）{% endif %}。
+  <a href="/inventory/{{ pid }}">看逐日試算 →</a></p>
+
+<h2>預測校驗（規則版 vs 星期係數版） <small class="muted">誤差率＝誤差絕對值總和 ÷ 實績總和</small></h2>
+<table class="tbl small"><tr><th>週（週一）</th><th>品類</th><th class="n">規則版</th><th class="n">星期係數版</th><th>較低</th></tr>
+{% for r in val.table[-40:] %}<tr><td>{{ r.week }}</td><td>{{ r.category }}</td><td class="n">{{ '%.1f%%'|format(r.rule*100) }}</td>
+  <td class="n">{{ '%.1f%%'|format(r.weekday*100) }}</td><td>{{ '星期係數' if r.weekday < r.rule else '規則' }}</td></tr>{% endfor %}</table>
+<div class="card">
+  <h3>採用方式</h3>
+  <p class="small">預設以規則版作為補貨依據。只有連續 4 週星期係數版誤差較低的品類才能切換；切換會留紀錄，可以隨時改回。
+    目前符合：{{ val.eligible|join('、') or '無' }}。</p>
+  <form method="post" action="/forecast/model" class="row">
+    <select name="category">{% for c in ctx.products.values()|map(attribute='category')|unique %}<option>{{ c }}</option>{% endfor %}</select>
+    <select name="model"><option value="rule">規則版</option><option value="weekday">星期係數版</option></select>
+    <button class="btn small">套用</button>
+    <span class="small muted">目前：{% for k, v in fmodel.items() %}{{ k }}={{ '星期係數' if v == 'weekday' else '規則' }} {% else %}全部規則版{% endfor %}</span>
+  </form>
+</div>
+{% endblock %}

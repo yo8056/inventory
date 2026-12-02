@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}採購單 {{ po.id }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1><a href="/purchasing" class="muted">採購與在途</a> / {{ po.id }}</h1>
+  <div class="headtags"><span class="tag">{{ po.supplier }}</span><span class="status">{{ po.status }}</span>
+    <span class="tag">第 {{ po.version }} 版{% if po.approved_version %}・核准 v{{ po.approved_version }}{% endif %}</span>
+    <span class="tag">{{ po.source }}</span>{% if po.known_over_capacity %}<span class="tag red">已知超容</span>{% endif %}</div></div>
+
+<div class="grid2">
+<div class="card">
+  <h3>單頭</h3>
+  <table class="kv"><tr><th>下單日</th><td>{{ po.order_date }}</td></tr><tr><th>聯絡人</th><td>{{ po.contact }}</td></tr>
+    <tr><th>信箱</th><td>{{ po.email }} <span class="muted small">（教學設定：實際寄到測試信箱）</span></td></tr>
+    <tr><th>希望到貨日</th><td>{% if po.status in ('草稿','已核准') %}<form method="post" action="/po/{{ po.id }}/eta-draft" class="row">
+      <input type="date" name="eta" value="{{ po.eta }}"><button class="btn small">改</button></form>{% else %}{{ po.eta }}{% endif %}</td></tr></table>
+</div>
+<div class="card">
+  {% if po.status in ('草稿','已核准') %}
+  <h3>核准與寄出（規格書 12.1）</h3>
+  <p class="small">只有核准過的版本才能寄出；草稿一修改，原本的核准就失效。以「單號＋核准版次」防重，連按兩次只寄一封。</p>
+  {% if cap and cap.over %}<div class="flash err">核准後冷凍庫會超過 {{ cap.cap }} 箱：{% for r in cap.over %}{{ fmt_date(r.day) }} {{ r.peak }} 箱{% if not loop.last %}、{% endif %}{% endfor %}。
+    <a href="/freezer">看延後建議</a></div>{% endif %}
+  {% if po.status == '草稿' %}
+  <form method="post" action="/po/{{ po.id }}/approve" class="row">
+    {% if cap and cap.over %}<label class="small"><input type="checkbox" name="accept_over" value="1"> 已知超容，仍要核准</label>{% endif %}
+    <button class="btn primary">核准</button></form>
+  {% else %}
+  <form method="post" action="/po/{{ po.id }}/send"><button class="btn primary big">寄出採購信（附 Excel）</button></form>
+  {% endif %}
+  {% else %}
+  <h3>寄送</h3>
+  {% if mail %}<p>{{ fmt_ts(mail.sent_at) }} {{ mail.status }}：<a href="/outbox?id={{ mail.id }}">{{ mail.subject }}</a></p>{% endif %}
+  {% endif %}
+</div>
+</div>
+
+<h2>明細</h2>
+<form method="post" action="/po/{{ po.id }}/receive">
+<table class="tbl small">
+  <tr><th>品號</th><th>品名</th><th class="n">箱數</th><th class="n">箱入數</th><th class="n">單價</th><th class="n">小計</th><th>預計到貨</th><th class="n">已收</th>
+    {% if po.status in ('在途','部分到貨') %}<th>實收量</th><th>到期日</th>{% endif %}{% if po.status in ('草稿','已核准') %}<th></th>{% endif %}</tr>
+  {% set ns = namespace(t=0) %}
+  {% for l in lines %}{% set sub = l.cases * l.case_qty * (l.unit_cost or 0) %}{% set ns.t = ns.t + sub %}
+  {% set left = l.cases * l.case_qty - l.received_qty %}
+  <tr><td>{{ l.product_id }}</td><td>{{ l.name }}</td><td class="n">{{ l.cases|round(2) }}</td><td class="n">{{ l.case_qty }}</td>
+    <td class="n">{{ l.unit_cost }}</td><td class="n">{{ '{:,.0f}'.format(sub) }}</td>
+    <td>{{ l.eta }}{% if l.eta < today_iso and left > 0 %} <span class="tag red">逾期</span>{% endif %}</td><td class="n">{{ l.received_qty|round(1) }}</td>
+    {% if po.status in ('在途','部分到貨') %}
+      <td>{% if left > 0 %}<input name="q_{{ l.id }}" type="number" class="num" step="1" value="{{ left|int }}">{% endif %}</td>
+      <td>{% if left > 0 %}<input name="e_{{ l.id }}" type="date">{% endif %}</td>{% endif %}
+    {% if po.status in ('草稿','已核准') %}<td></td>{% endif %}</tr>
+  {% endfor %}
+  <tr><td colspan="5" class="right"><b>合計</b></td><td class="n"><b>NT${{ '{:,.0f}'.format(ns.t) }}</b></td><td colspan="4"></td></tr>
+</table>
+{% if po.status in ('在途','部分到貨') %}
+<div class="row" style="margin-top:8px"><input name="note" placeholder="備註（選填）"><button class="btn primary">到貨登記</button>
+  <span class="muted small">只要改實收量、填到期日；沒收齊的量維持在途。</span></div>{% endif %}
+</form>
+
+{% if po.status in ('草稿','已核准') %}
+<h3>修改箱數</h3>
+<div class="row">{% for l in lines %}<form method="post" action="/po/{{ po.id }}/line/{{ l.id }}" class="row">
+  {{ l.name }} <input name="cases" type="number" class="num" step="1" min="0" value="{{ l.cases|int }}"><button class="btn small">改</button></form>{% endfor %}</div>
+{% endif %}
+
+{% if po.status in ('在途','部分到貨') %}
+<h2>改到貨日 <small class="muted">供應商說要延誤時登錄（規格書 12.3）</small></h2>
+<form method="post" action="/po/{{ po.id }}/eta" class="card row">
+  <select name="product_id"><option value="">整張單</option>{% for l in lines if l.cases*l.case_qty - l.received_qty > 0 %}<option value="{{ l.product_id }}">{{ l.name }}</option>{% endfor %}</select>
+  新日期 <input type="date" name="new_eta" required>
+  <select name="reason">{% for r in reasons %}<option>{{ r }}</option>{% endfor %}</select>
+  可以先送 <input name="first_qty" type="number" class="num" placeholder="數量"> <input type="date" name="first_date" title="先送的日期">
+  <button class="btn primary">登錄</button>
+  <span class="small muted">「我方要求延後／分批」不計入供應商延誤統計。登錄後立即重算，有缺口才列出三種處理方式。</span>
+</form>
+{% if gaps %}<div class="flash err">新到貨日前會賣光：{% for g in gaps %}<a href="/po/{{ po.id }}?rem={{ g.pid }}">{{ g.name }}</a>（缺 {{ '%.1f'|format(g.short) }}，{{ fmt_date(g.first_out) }} 起）{% if not loop.last %}、{% endif %}{% endfor %}</div>{% endif %}
+{% endif %}
+
+{% if remedy %}
+<h2>{{ remedy.product.name }}：延誤後的三種處理方式 <small class="muted">缺口 {{ '%.1f'|format(remedy.gap) }}{{ remedy.product.unit }}，新到貨日 {{ fmt_date(remedy.eta) }} [12:22]</small></h2>
+<div class="grid3">
+{% for o in remedy.options %}
+<div class="card" style="{{ 'border:2px solid var(--green)' if o.recommended }}{{ ';opacity:.55' if not o.available }}">
+  <h3>{{ o.title }} {% if o.recommended %}<span class="tag green">推薦</span>{% endif %}{% if not o.available %}<span class="tag">不可用</span>{% endif %}</h3>
+  <p class="small">{{ o.detail }}</p>
+  <p class="small">能補 {{ '%.1f'|format(o.fills) }}，還缺 {{ '%.1f'|format(o.remain) }}{% if o.freezer_peak %}；冷凍庫尖峰 {{ o.freezer_peak }} 箱{% endif %}</p>
+  {% if o.needs_consent %}<p><span class="tag red">需客戶同意</span> {{ o.needs_consent|join('、') }} 慣用原供應商，不能自動替代 [01:07]</p>{% endif %}
+  {% if o.available and o.key == 'substitute' %}
+    <form method="post" action="/po/{{ po.id }}/substitute" class="row"><input type="hidden" name="pid" value="{{ remedy.product.id }}">
+      <input type="hidden" name="sub" value="{{ o.sub.id }}"><input name="cases" type="number" class="num" value="{{ o.cases }}"> 箱
+      <button class="btn small">建立替代採購草稿</button></form>
+  {% elif o.available and o.key == 'partial' %}
+    <form method="post" action="/po/{{ po.id }}/partial" class="row"><input type="hidden" name="pid" value="{{ remedy.product.id }}">
+      第一批 <input name="first_qty" type="number" class="num" value="{{ o.first_qty|int }}"> <input type="date" name="first_date" value="{{ o.first_date }}">
+      <button class="btn small">登錄分批</button></form>
+    <p class="small muted">兩批合計必須等於還沒交的 {{ remedy.left|int }}。</p>
+  {% elif o.available and o.key == 'customer' %}
+    {% for a in o.affected %}<form method="post" action="/orders/{{ a.order_id }}/reschedule" class="row">
+      {{ a.customer }} {{ a.order_id }} <input type="date" name="new_date" value="{{ remedy.eta }}"><input type="hidden" name="reason" value="供應商延誤，跟客戶調整交期">
+      <button class="btn small">申請改期</button></form>{% endfor %}
+  {% endif %}
+</div>
+{% endfor %}
+</div>
+<p class="hint">推薦順序：先排除做不到的；能補滿缺口且冷凍庫不超過預警的優先；都符合時，優先不需要客戶配合的（先送一部分 → 改叫另一家 → 調整交期）。推薦只是標示，三種都可以選。</p>
+{% endif %}
+
+{% if changes %}<h3>異動紀錄</h3><ul class="small">{% for c in changes %}<li>{{ fmt_ts(c.created_at) }} {{ c.product_id or '整張' }}：{{ c.old_eta or '' }} → {{ c.new_eta or '' }}，{{ c.reason }}{% if c.first_qty %}，先送 {{ c.first_qty }}{% endif %}{% if c.remedy %}，{{ c.remedy }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

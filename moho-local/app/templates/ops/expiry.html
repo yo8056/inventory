@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}效期與即期{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>效期與即期</h1></div>
+<p class="hint">出貨先取最早到期的批次 [10:41]；過期的停止出貨但仍占庫位；缺效期的暫停自動配貨。
+  {% if need %}<span class="tag yellow">即期門檻需填寫：{{ need|join('、') }}（目前不判即期、不套冷藏上限）</span> <a href="/settings">去設定</a>{% endif %}</p>
+<table class="tbl small">
+  <tr><th>狀態</th><th>品項</th><th>批號</th><th>到期日</th><th class="n">剩幾天</th><th class="n">數量</th><th>處置</th></tr>
+  {% for r in rows %}
+  <tr><td><span class="tag {{ 'red' if r.st in ('過期','缺效期') else 'yellow' }}">{{ r.st }}</span>{% if r.b.clearance %}<span class="tag">出清中</span>{% endif %}</td>
+    <td><a href="/inventory/{{ r.p.id }}">{{ r.p.name }}</a> <small class="muted">{{ r.p.supplier }}</small></td><td>{{ r.b.lot }}</td>
+    <td>{{ r.b.expiry or '—' }}</td><td class="n">{{ r.left if r.left is not none else "" }}</td>
+    <td class="n">{{ r.b.qty|round(1) }} {{ r.p.unit }}</td>
+    <td>
+      {% if r.st == '缺效期' %}
+        <form method="post" action="/batch/{{ r.b.id }}/expiry" class="row"><input type="date" name="expiry" required><button class="btn small">補填到期日</button></form>
+      {% else %}
+      <form method="post" action="/batch/{{ r.b.id }}/dispose" class="row">
+        <select name="kind">{% if r.st != '過期' %}<option>降價出清</option><option>送善緣</option>{% endif %}<option>報廢</option></select>
+        <input name="qty" type="number" class="num" step="1" value="{{ r.b.qty|int }}"><input name="reason" placeholder="原因（選填）">
+        <button class="btn small">登錄</button></form>
+      {% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">沒有即期、過期或缺效期的批次</td></tr>{% endfor %}
+</table>
+<p class="hint">優先出貨不需要操作；降價出清仍可賣、POS 照常扣量，之後不再重複提醒；送善緣只限未過期的批次 [10:54]；過期的只能報廢。</p>
+
+<h2>損失統計 <small class="muted">主檔進價 × 數量（規格書 13.3）</small></h2>
+<p>報廢 NT${{ '{:,.0f}'.format(loss.total_scrap) }}・捐贈 NT${{ '{:,.0f}'.format(loss.total_donate) }}
+  {% if loss.top3 %}・損失前三名：{% for n, v in loss.top3 %}{{ n }} NT${{ '{:,.0f}'.format(v) }}{% if not loop.last %}、{% endif %}{% endfor %}（建議檢討叫貨量或即期門檻）{% endif %}</p>
+<table class="tbl small"><tr><th>原因</th><th>品項</th><th>品類</th><th class="n">數量</th><th class="n">金額</th></tr>
+{% for r in loss.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|round(1) }} {{ r.unit }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">還沒有報廢或捐贈</td></tr>{% endfor %}</table>
+{% endblock %}

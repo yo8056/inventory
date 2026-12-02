@@ -200,18 +200,21 @@ def process(customer_id: str, force: bool = False) -> int | None:
             parent = c.execute("SELECT id FROM orders WHERE customer_id=? AND source='LINE' AND pickup_date>=? "
                                "ORDER BY pickup_date LIMIT 1", (customer_id, db.today().isoformat())).fetchone()
             cur = c.execute("INSERT INTO drafts(customer_id,version,status,source,ai_status,pickup_text,pickup_date,"
-                            "pickup_issue,parent_order_id,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            "pickup_issue,pickup_suggested,parent_order_id,notes,created_at,updated_at) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (customer_id, 1, "待確認", "line", ai_status, built["pickup_text"], built["pickup_date"],
-                             built["pickup_issue"], parent["id"] if parent else None, db.jdump(notes), ts, ts))
+                             built["pickup_issue"], int(built["pickup_suggested"]), parent["id"] if parent else None,
+                             db.jdump(notes), ts, ts))
             draft_id = cur.lastrowid
         else:
             draft_id = draft["id"]
+            keep_old = not built["pickup_text"] and draft["pickup_date"] and not draft["pickup_suggested"]
             c.execute("UPDATE drafts SET version=version+1, status='待確認', ai_status=?, pickup_text=?, pickup_date=?,"
-                      " pickup_issue=?, notes=?, updated_at=? WHERE id=?",
+                      " pickup_issue=?, pickup_suggested=?, notes=?, updated_at=? WHERE id=?",
                       (ai_status, built["pickup_text"] or draft["pickup_text"],
-                       built["pickup_date"] or draft["pickup_date"],
-                       built["pickup_issue"] if built["pickup_text"] else draft["pickup_issue"],
-                       db.jdump(notes), ts, draft_id))
+                       draft["pickup_date"] if keep_old else (built["pickup_date"] or draft["pickup_date"]),
+                       draft["pickup_issue"] if keep_old else built["pickup_issue"],
+                       0 if keep_old else int(built["pickup_suggested"]), db.jdump(notes), ts, draft_id))
             c.execute("DELETE FROM draft_lines WHERE draft_id=?", (draft_id,))
         for i, ln in enumerate(built["lines"], 1):
             c.execute("INSERT INTO draft_lines(draft_id,seq,product_text,ai_product_name,product_name,product_id,level,"

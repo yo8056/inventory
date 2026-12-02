@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}寄件匣{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>寄件匣</h1><span class="muted">本機版所有 Email 與 LINE 推播都留在這裡；設定 MAIL_SMTP_HOST 後也會用 SMTP 寄出（例如 Mailpit）</span></div>
+<div class="split">
+  <section class="col-src">
+    {% for r in rows %}<a href="/outbox?id={{ r.id }}" class="src {{ 'in' if r.channel == 'email' else 'out' }}" style="display:block;text-decoration:none;color:inherit;{{ 'outline:2px solid var(--amber)' if sel and sel.id == r.id }}">
+      <div class="src-head"><span>{{ fmt_ts(r.sent_at) }}</span><span class="intent">{{ 'Email' if r.channel == 'email' else 'LINE' }}</span><span>{{ r.status }}</span></div>
+      <div><b>{{ r.subject if r.channel == 'email' else r.to_addr }}</b></div></a>
+    {% else %}<p class="muted">沒有信件</p>{% endfor %}
+  </section>
+  <section class="col-draft">
+    {% if sel %}<div class="card">
+      <div class="muted small">收件：{{ sel.to_addr }}・{{ sel.status }}{% if sel.error %}・{{ sel.error }}{% endif %}・鍵 {{ sel.dedup_key }}</div>
+      <h2>{{ sel.subject }}</h2>
+      <pre style="white-space:pre-wrap;font:inherit">{{ sel.body }}</pre>
+      {% if sel.files %}<h3>附件</h3><ul>{% for f in sel.files %}<li><a href="/download?path={{ f|string|urlencode }}">{{ f.name }}</a></li>{% endfor %}</ul>{% endif %}
+    </div>{% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -53,11 +53,50 @@ def blockers(draft: dict, lines: list[dict]) -> list[str]:
         out.append(f"第 {ln['seq']} 項「{ln['product_text']}」{what}：等客戶回覆，或由何小姐填好")
     if not draft["pickup_date"]:
         out.append("還沒有取貨日")
+    elif draft.get("pickup_suggested"):
+        out.append(f"取貨日 {db.fmt_date(draft['pickup_date'])} 是系統建議的，請何小姐確認")
     msgs = db.q("SELECT * FROM messages WHERE draft_id=? AND direction='in' ORDER BY created_at, id", (draft["id"],))
     for i, m in enumerate(msgs):
         if m["voice_status"] == "rejected" and not any(x["kind"] == "text" for x in msgs[i + 1:]):
             out.append("客戶說語音辨識錯誤，正在等客戶打字更正")
     return out
+
+
+def last_bought(customer_id: str, name: str) -> str | None:
+    """Product id of the item with this name in the customer's most recent order."""
+    r = db.q1("SELECT l.product_id FROM order_lines l JOIN orders o ON o.id=l.order_id JOIN products p ON p.id=l.product_id "
+              "WHERE o.customer_id=? AND p.name=? ORDER BY o.order_date DESC, o.created_at DESC LIMIT 1",
+              (customer_id, name))
+    return r["product_id"] if r else None
+
+
+def next_step(draft: dict, lines: list[dict]) -> tuple[str, str]:
+    """What 何小姐 should do next: (label, kind) where kind is act | wait | done."""
+    st = draft["status"]
+    if st == "已核准":
+        return ("已成立", "done")
+    if st == "已作廢":
+        return ("已作廢", "done")
+    if pipeline.is_busy(draft["customer_id"]):
+        return ("AI 整理中", "wait")
+    if st == "客戶要修改":
+        return ("客戶要修改，等他說明", "wait")
+    asks = open_questions(lines)
+    if asks:
+        if st == "已送確認":
+            return (f"等客戶回覆 {len(asks)} 項（也可以自己填）", "wait")
+        return (f"送出確認，問客戶 {len(asks)} 項", "act")
+    if not draft["pickup_date"]:
+        return ("填取貨日", "act")
+    if draft.get("pickup_suggested"):
+        return ("確認建議的取貨日", "act")
+    if any("語音辨識錯誤" in b for b in blockers(draft, lines)):
+        return ("等客戶打字更正語音", "wait")
+    if not active(lines):
+        return ("沒有品項，確認後作廢", "act")
+    if needs_confirmation(lines) and st not in ("客戶已確認", "已送確認"):
+        return ("核准並通知客戶（有錯字更正）", "act")
+    return ("可以核准", "act")
 
 
 def _bump(c, draft_id: int, store_edit: bool = True) -> None:
@@ -100,8 +139,9 @@ def build_confirmation(draft: dict, lines: list[dict]) -> dict:
         if not ln["product_id"]:
             if ln["product_name"]:
                 row["question"] = "要哪一家？"
-                opts = [cat.product(pid) for pid in ln["supplier_options"]]
-                row["options"] = [{"label": extract.short_supplier(o["supplier"]),
+                last = last_bought(cid, ln["product_name"])
+                opts = sorted((cat.product(pid) for pid in ln["supplier_options"]), key=lambda o: o["id"] != last)
+                row["options"] = [{"label": extract.short_supplier(o["supplier"]) + ("（上次）" if o["id"] == last else ""),
                                    "token": tokens.sign(dict(base, a="pick", l=ln["id"], p=o["id"]))} for o in opts if o]
             else:
                 row["question"] = "請問是哪一個？" if ln["level"] == 3 else f"我們找不到「{ln['product_text']}」，請問是？"
@@ -119,10 +159,10 @@ def build_confirmation(draft: dict, lines: list[dict]) -> dict:
                        {"label": "我要修改", "token": tokens.sign(dict(base, a="modify"))}]}
 
 
-def send_confirmation(draft_id: int) -> int:
+def send_confirmation(draft_id: int, allow_approved: bool = False) -> int:
     draft = db.q1("SELECT * FROM drafts WHERE id=?", (draft_id,))
     lines = lines_of(draft_id)
-    if draft["status"] in ("已核准", "已作廢"):
+    if draft["status"] == "已作廢" or (draft["status"] == "已核准" and not allow_approved):
         raise WorkflowError("草稿已核准或已作廢")
     if not needs_confirmation(lines):
         raise WorkflowError("沒有需要客戶確認的項目")
@@ -135,7 +175,7 @@ def send_confirmation(draft_id: int) -> int:
         c.execute("UPDATE confirmations SET status='superseded' WHERE draft_id=? AND status='sent'", (draft_id,))
         c.execute("INSERT INTO confirmations(draft_id,version,message_id,sent_at,deadline,status) "
                   "VALUES (?,?,?,?,?, 'sent')", (draft_id, draft["version"], mid, ts, db.add_hours(ts, hours)))
-        if draft["status"] != "客戶已確認":
+        if draft["status"] not in ("客戶已確認", "已核准"):
             c.execute("UPDATE drafts SET status='已送確認', updated_at=? WHERE id=?", (ts, draft_id))
     return mid
 
@@ -315,7 +355,7 @@ def add_line(draft_id: int, product_id: str, qty: int, unit_text: str | None) ->
 
 def set_pickup(draft_id: int, iso: str) -> None:
     with db.tx() as c:
-        c.execute("UPDATE drafts SET pickup_date=?, pickup_issue=NULL WHERE id=?", (iso, draft_id))
+        c.execute("UPDATE drafts SET pickup_date=?, pickup_issue=NULL, pickup_suggested=0 WHERE id=?", (iso, draft_id))
         _bump(c, draft_id)
 
 
@@ -341,12 +381,16 @@ def _demand(c, product_id: str, day: str, exclude: str | None = None) -> int:
     return r[0]
 
 
-def approve(draft_id: int, merge_into_parent: bool = False) -> tuple[str, int]:
+def approve(draft_id: int, merge_into_parent: bool = False, send_summary: bool = True, discount: str = "",
+            discount_reason: str = "") -> tuple[str, int]:
     draft = db.q1("SELECT * FROM drafts WHERE id=?", (draft_id,))
     lines = lines_of(draft_id)
     bl = blockers(draft, lines)
     if bl:
         raise WorkflowError("；".join(bl))
+    discount = (discount or "").strip()
+    if discount and not discount_reason.strip():
+        raise WorkflowError("輸入折扣時原因必填（規格書 6.4）")
     cat = Catalog()
     cust = cat.customers[draft["customer_id"]]
     act = active(lines)
@@ -366,26 +410,48 @@ def approve(draft_id: int, merge_into_parent: bool = False) -> tuple[str, int]:
                       (oid, cust["id"], db.today().isoformat(), day, cust["delivery"], "已成立",
                        "LINE" if draft["source"] == "line" else "表單", draft_id, ts))
             did = f"訂單 {oid} 成立：{cust['name']}，{db.fmt_date(day)}{cust['delivery']}，共 {len(act)} 項"
+        subtotal = 0.0
         for ln in act:
             before = _demand(c, ln["product_id"], day)
-            c.execute("INSERT INTO order_lines(order_id,product_id,qty,unit) VALUES (?,?,?,?)",
-                      (oid, ln["product_id"], ln["qty_base"], ln["unit"]))
+            price = cat.product(ln["product_id"])["wholesale"] or 0
+            subtotal += price * ln["qty_base"]
+            c.execute("INSERT INTO order_lines(order_id,product_id,qty,unit,price) VALUES (?,?,?,?,?)",
+                      (oid, ln["product_id"], ln["qty_base"], ln["unit"], price))
             p = cat.product(ln["product_id"])
             changes.append(f"{db.fmt_date(day)} {p['name']}（{extract.short_supplier(p['supplier'])}，{p['id']}）"
                            f"批發需求：{before} → {before + ln['qty_base']} {ln['unit']}")
+        if discount:
+            amt = subtotal * float(discount[:-1]) / 100 if discount.endswith("%") else float(discount)
+            c.execute("UPDATE orders SET discount=COALESCE(discount,0)+?, discount_reason=? WHERE id=?",
+                      (amt, discount_reason, oid))
+            changes.append(f"折扣 NT${amt:,.0f}（{discount_reason}），應收 NT${subtotal - amt:,.0f}")
         c.execute("UPDATE drafts SET status='已核准', order_id=?, updated_at=? WHERE id=?", (oid, ts, draft_id))
     closed = notify.resolve_prefix(f"draft:{draft_id}:")
     effects = [f"結案通知 {closed} 則" if closed else "沒有要結案的通知",
                "補貨建議、冷凍庫占用會依新需求重算（本機版尚未實作這兩項計算）"]
-    if draft["edited_by_store"]:
-        summary = "\n".join(f"{i}. {cat.product(ln['product_id'])['name']} {ln['qty_base']} {ln['unit']}"
-                            for i, ln in enumerate(act, 1))
+    if draft["edited_by_store"] and send_summary:
+        summary = "\n".join(f"{i}. {cat.product(ln['product_id'])['name']}"
+                            f"（{extract.short_supplier(cat.product(ln['product_id'])['supplier'])}）"
+                            f" {ln['qty_base']} {ln['unit']}" for i, ln in enumerate(act, 1))
         pipeline.send_out(cust["id"], "text", f"您的訂單 {oid} 已成立（{db.fmt_date(day)}）：\n{summary}\n"
                                               "內容有經過何小姐調整，如有問題請直接回覆。")
         effects.append("何小姐有修改內容，已推送修改摘要給客戶")
     if draft["status"] != "客戶已確認" and needs_confirmation(lines):
         effects.append("客戶還沒回覆確認訊息；如果客戶之後說不對，會進通知中心")
     card = notify.action_card("核准訂單", did, changes, effects)
+    return oid, card
+
+
+def approve_and_confirm(draft_id: int) -> tuple[str, int]:
+    """Spec 6.6: level 1-2 corrections may be approved first; the confirmation goes out at the same time."""
+    oid, card = approve(draft_id, send_summary=False)  # the confirmation already shows the final content
+    send_confirmation(draft_id, allow_approved=True)
+    with db.tx() as c:
+        row = c.execute("SELECT effects FROM action_cards WHERE id=?", (card,)).fetchone()
+        eff = db.jload(row[0], [])
+        eff = [e for e in eff if not e.startswith("客戶還沒回覆")]
+        eff.append("已同時把確認訊息送給客戶；客戶按「我要修改」會進通知中心")
+        c.execute("UPDATE action_cards SET effects=? WHERE id=?", (db.jdump(eff), card))
     return oid, card
 
 

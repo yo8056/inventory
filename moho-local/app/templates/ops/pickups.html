@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}今日取貨{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>客人取貨 {{ fmt_date(day) }}</h1>
+  <div class="tabs"><a href="/pickups?day={{ prev }}">← 前一天</a><a href="/pickups">今天</a><a href="/pickups?day={{ next }}">後一天 →</a></div></div>
+<p class="hint">預設已取，只標例外（規格書 7.2）：客戶沒來點「未取」，只拿一部分點「部分取貨」並填實取量；打烊前都能改。
+  批發取貨不用 POS 判斷，因為 POS 沒有客戶欄位。</p>
+{% for grp in ['自取','送貨'] %}
+<h2>{{ grp }}</h2>
+{% for o in rows if o.delivery == grp %}
+<div class="card" style="margin-bottom:10px">
+  <div class="row" style="justify-content:space-between">
+    <div><b>{{ o.customer }}</b> <a href="/orders/{{ o.id }}">{{ o.id }}</a>
+      <span class="status {{ 's-已核准' if o.pickup_status == '已取' else 's-客戶要修改' if o.pickup_status == '未取' else 's-待確認' }}">{{ o.pickup_status }}</span>
+      {% if o.pickup_by %}<span class="muted small">{{ o.pickup_by }}</span>{% endif %}</div>
+    {% if not o.pickup_closed_at %}
+    <form method="post" action="/pickups/{{ o.id }}/mark" class="row">
+      <input type="hidden" name="day" value="{{ day }}">
+      <button class="btn small" name="status" value="未取">未取</button>
+      <button class="btn small" name="status" value="待取">恢復待取</button>
+    </form>
+    {% elif o.pickup_by == '系統預設' or o.pickup_status == '已取' %}
+    <form method="post" action="/pickups/{{ o.id }}/correct" class="row">
+      <input type="hidden" name="day" value="{{ day }}"><input name="reason" placeholder="原因（例：客戶其實沒來）">
+      <button class="btn small">補登未取</button></form>
+    {% endif %}
+  </div>
+  <form method="post" action="/pickups/{{ o.id }}/mark">
+    <input type="hidden" name="day" value="{{ day }}">
+    <table class="tbl small"><tr><th>品項</th><th class="n">應取</th><th class="n">已取</th><th class="n">餘量</th></tr>
+    {% for l in o.lines %}<tr><td>{{ l.name }}（{{ short(l.supplier) }}）</td><td class="n">{{ l.qty }} {{ l.unit }}</td>
+      <td class="n">{% if not o.pickup_closed_at %}<input name="q_{{ l.id }}" class="num" type="number" step="1" min="0" max="{{ l.qty }}" placeholder="全部" value="{{ l.picked if l.picked is not none and o.pickup_status == '部分取貨' else '' }}">{% else %}{{ l.picked or 0 }}{% endif %}</td>
+      <td class="n">{{ l.qty - (l.picked or 0) if o.pickup_closed_at else '' }}</td></tr>{% endfor %}</table>
+    {% if not o.pickup_closed_at %}<button class="btn small" name="status" value="部分取貨">存成部分取貨</button>{% endif %}
+  </form>
+</div>
+{% else %}<p class="muted">沒有{{ grp }}的單。</p>{% endfor %}
+{% endfor %}
+{% if rows|rejectattr('pickup_closed_at')|list %}
+<form method="post" action="/pickups/confirm"><input type="hidden" name="day" value="{{ day }}">
+  <button class="btn primary big">確認今日取貨</button> <span class="muted small">沒標例外的單一次轉成已取，依先到期先出扣庫存；重按不會重複扣。</span></form>
+{% endif %}
+
+<h2>客戶寄放 <small class="muted">不能賣給別人，實際領走才出庫</small></h2>
+<table class="tbl small"><tr><th>客戶</th><th>單號</th><th>品項</th><th class="n">寄放</th><th class="n">已領回</th><th>備註</th><th></th></tr>
+{% for h in holds %}<tr><td>{{ h.name }}</td><td>{{ h.order_id }}</td><td>{{ h.pname }}</td><td class="n">{{ h.qty }} {{ h.unit }}</td>
+  <td class="n">{{ h.released }}</td><td>{{ h.note }}</td>
+  <td><form method="post" action="/holds/{{ h.id }}/release" class="row"><input name="qty" type="number" class="num" value="{{ h.qty - h.released }}"><button class="btn small">領回</button></form></td></tr>
+{% else %}<tr><td colspan="7" class="empty">沒有寄放的貨</td></tr>{% endfor %}</table>
+{% endblock %}

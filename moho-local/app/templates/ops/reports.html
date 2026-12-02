@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}報表{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>報表</h1>
+  <div class="tabs">{% for k, l in [('daily','日報'),('weekly','週報'),('loss','損失報表'),('validation','預測校驗')] %}<a href="/reports?kind={{ k }}" class="{{ 'on' if kind == k }}">{{ l }}</a>{% endfor %}</div>
+  {% if kind in ('daily','weekly') %}<form class="row"><input type="hidden" name="kind" value="{{ kind }}"><input type="date" name="day" value="{{ day or '' }}">
+    {% if kind == 'weekly' %}<select name="by"><option value="product" {{ 'selected' if by == 'product' }}>依品項</option><option value="category" {{ 'selected' if by == 'category' }}>依品類</option></select>{% endif %}
+    <button class="btn small">看</button></form>{% endif %}</div>
+
+{% if kind == 'daily' %}
+<p>日期 {{ data.day }}・資料截止 {{ data.cutoff }}・POS {{ data.pos_rows.n }} 列。
+  {% if data.freezer %}冷凍庫尖峰 {{ data.freezer.peak }}、打烊 {{ data.freezer.close }} 箱（預測）。{% endif %}</p>
+<table class="tbl small"><tr><th>異動</th><th>品項</th><th class="n">數量</th></tr>
+{% for e in data.events %}<tr><td>{{ e.type }}</td><td><a href="/inventory/{{ e.product_id }}?day={{ data.day }}">{{ e.name }}</a></td><td class="n">{{ '%+.1f'|format(e.q) }} {{ e.unit }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">這天沒有入帳的異動（未來的日子請看未來庫存表的預測）</td></tr>{% endfor %}</table>
+<h3>當天取貨</h3><ul class="small">{% for p in data.pickups %}<li>{{ p.name }} {{ p.id }}：{{ p.pickup_status or '待取' }} {{ p.pickup_by or '' }}</li>{% else %}<li class="muted">沒有</li>{% endfor %}</ul>
+{% elif kind == 'weekly' %}
+<p>{{ data.monday }}（一）～ {{ data.sunday }}（日）{% if data.in_progress %} <span class="tag yellow">進行中</span>{% endif %}・零售淨銷量（退貨扣回、重匯不重複）</p>
+<div class="grid2"><div class="card"><h3>賣得好</h3><ol>{% for r in data.top %}<li>{{ r.name }} {{ r.q|int }}{{ r.unit }}</li>{% endfor %}</ol></div>
+  <div class="card"><h3>賣不動</h3><ol>{% for r in data.bottom %}<li>{{ r.name }} {{ r.q|int }}{{ r.unit }}</li>{% endfor %}</ol></div></div>
+<table class="tbl small"><tr><th>名次</th><th>{{ '品類' if by == 'category' else '品項' }}</th><th class="n">淨銷量</th><th class="n">金額</th></tr>
+{% for r in data.rows %}<tr><td>{{ loop.index }}</td><td>{{ r.name }}</td><td class="n">{{ r.q|int }} {{ r.unit }}</td><td class="n">{{ '{:,.0f}'.format(r.amt) }}</td></tr>{% endfor %}</table>
+<p class="hint">何太太想知道「這禮拜什麼賣得好、什麼賣不動」[14:11]。</p>
+{% elif kind == 'loss' %}
+<p>報廢 NT${{ '{:,.0f}'.format(data.total_scrap) }}・捐贈 NT${{ '{:,.0f}'.format(data.total_donate) }}</p>
+<table class="tbl small"><tr><th>原因</th><th>品項</th><th>品類</th><th class="n">數量</th><th class="n">金額</th></tr>
+{% for r in data.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|round(1) }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">沒有損失紀錄</td></tr>{% endfor %}</table>
+<h3>降價出清的批次（只記數量）</h3><ul class="small">{% for c in data.clearance %}<li>{{ c.name }} {{ c.lot }}</li>{% else %}<li class="muted">沒有</li>{% endfor %}</ul>
+{% else %}
+<p class="hint">保留每天當時的預測，等實績到齊後逐品比較；規則版和星期係數版的誤差並列。連續 4 週星期係數版較低的品類：{{ data.eligible|join('、') or '無' }}。</p>
+<table class="tbl small"><tr><th>週</th><th>品類</th><th class="n">規則版</th><th class="n">星期係數版</th></tr>
+{% for r in data.table %}<tr><td>{{ r.week }}</td><td>{{ r.category }}</td><td class="n">{{ '%.1f%%'|format(r.rule*100) }}</td><td class="n">{{ '%.1f%%'|format(r.weekday*100) }}</td></tr>{% endfor %}</table>
+{% endif %}
+{% endblock %}

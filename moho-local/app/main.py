@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import uuid
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -24,12 +24,16 @@ app = FastAPI(title="睦和素食商行 本機開發版")
 HERE = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.globals["zip"] = zip
 
 
 @app.on_event("startup")
 def _startup() -> None:
     config.ensure_dirs()
     seed.ensure_seeded()
+    if (db.get_setting("scheduler") or "on") == "on":
+        from .domain import alerts
+        alerts.start_scheduler()
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -45,8 +49,27 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
         fmt_date=db.fmt_date, fmt_ts=workflow.fmt_ts, LEVEL_LABEL=LEVEL_LABEL, short=extract.short_supplier,
         err=request.query_params.get("err"), msg=request.query_params.get("msg"),
         embed=request.query_params.get("embed") == "1",
+        nav=NAV.get(request.url.path.strip("/").split("/")[0], ""),
+        role=db.get_setting("role") or "店主",
+        pos_cutoff=(db.get_setting("last_closed_date") or "")[5:].replace("-", "/"),
+        demo_mode=config.DEMO_ACTIVE,
     )
+    cid = request.query_params.get("card")
+    if cid and cid.isdigit() and "action" not in ctx:
+        card = db.q1("SELECT * FROM action_cards WHERE id=?", (int(cid),))
+        if card:
+            card["changes"] = db.jload(card["changes"], [])
+            card["effects"] = db.jload(card["effects"], [])
+            ctx["global_card"] = card
     return templates.TemplateResponse(request, name, ctx)
+
+
+NAV = {"today": "today", "drafts": "drafts", "orders": "orders", "pickups": "pickups", "inventory": "inventory",
+       "future": "future", "freezer": "freezer", "expiry": "expiry", "consign": "consign", "replenish": "replenish",
+       "purchasing": "purchasing", "po": "purchasing", "forecast": "forecast", "close": "close", "morning": "morning",
+       "notifications": "notifications", "reports": "reports", "settings": "settings", "rules": "rules",
+       "customers": "customers", "items": "items", "sim": "sim", "form": "form", "outbox": "outbox",
+       "acceptance": "acceptance", "dev": "dev", "pos": "close", "reschedules": "orders"}
 
 
 def back(url: str, err: str | None = None, msg: str | None = None, embed: bool = False) -> RedirectResponse:
@@ -70,6 +93,11 @@ def _embed(request: Request) -> bool:
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
+    return RedirectResponse("/today")
+
+
+@app.get("/intro", response_class=HTMLResponse)
+def intro(request: Request):
     return render(request, "home.html", scenarios=SCENARIOS)
 
 
@@ -90,7 +118,8 @@ def sim(request: Request, c: str = "K06"):
     if not cust:
         raise HTTPException(404)
     days = sorted({m["at"].date().isoformat() for m in seed.parse_line_export()})
-    return render(request, "sim.html", customers=_customers(), cust=cust, scenarios=SCENARIOS, days=days)
+    staff = db.q("SELECT * FROM outbox WHERE channel='line' ORDER BY id DESC LIMIT 12")
+    return render(request, "sim.html", customers=_customers(), cust=cust, scenarios=SCENARIOS, days=days, staff=staff)
 
 
 @app.get("/sim/chat/{cid}", response_class=HTMLResponse)
@@ -191,11 +220,22 @@ def drafts(request: Request, tab: str = "open"):
              "done": "d.status='已核准'", "void": "d.status='已作廢'", "all": "1=1"}.get(tab, "1=1")
     rows = db.q(f"SELECT d.*, c.name AS customer FROM drafts d JOIN customers c ON c.id=d.customer_id "
                 f"WHERE {where} ORDER BY d.updated_at DESC")
+    cat = Catalog()
     for r in rows:
         ls = workflow.lines_of(r["id"], include_removed=False)
         r["n_lines"] = len(ls)
         r["n_fix"] = sum(1 for x in ls if x["level"] in (1, 2))
         r["n_ask"] = len(workflow.open_questions(ls))
+        r["next"], r["next_kind"] = workflow.next_step(r, ls)
+        parts = []
+        for x in ls:
+            p = cat.product(x["product_id"]) if x["product_id"] else None
+            name = x["product_name"] or f"「{x['product_text']}」"
+            sup = f"（{extract.short_supplier(p['supplier'])}）" if p else ("（?）" if x["product_name"] else "")
+            parts.append(f"{name}{sup} {x['qty_base'] if x['qty_base'] else x['qty']}")
+        r["summary"] = "、".join(parts)
+    order = {"act": 0, "wait": 1, "done": 2}
+    rows.sort(key=lambda r: (order[r["next_kind"]], r["pickup_date"] or "9999"))
     busy = [c for c in _customers() if pipeline.is_busy(c["id"])]
     return render(request, "drafts.html", rows=rows, tab=tab, busy=busy)
 
@@ -210,7 +250,9 @@ def draft_detail(request: Request, did: int, card: int | None = None):
     cat = Catalog()
     for ln in lines:
         ln["product"] = cat.product(ln["product_id"]) if ln["product_id"] else None
-        ln["opts"] = [cat.product(x) for x in ln["supplier_options"]]
+        last = workflow.last_bought(d["customer_id"], ln["product_name"]) if ln["product_name"] else None
+        ln["opts"] = sorted((cat.product(x) for x in ln["supplier_options"]), key=lambda o: o["id"] != last)
+        ln["last_id"] = last
         cand_products = []
         for nm in ln["candidates"]:
             cand_products += cat.by_name.get(nm, [])
@@ -231,7 +273,10 @@ def draft_detail(request: Request, did: int, card: int | None = None):
         action["changes"] = db.jload(action["changes"], [])
         action["effects"] = db.jload(action["effects"], [])
     products = sorted(cat.products, key=lambda p: (p["name"], p["id"]))
+    suggest = None
+    next_label, next_kind = workflow.next_step(d, lines)
     return render(request, "draft.html", d=d, lines=lines, msgs=msgs, notes=db.jload(d["notes"], []),
+                  next_label=next_label, next_kind=next_kind, suggest=suggest,
                   blockers=workflow.blockers(d, lines), preview=preview, confs=confs, action=action,
                   products=products, busy=pipeline.is_busy(d["customer_id"]),
                   term_map=db.q("SELECT * FROM term_map WHERE customer_id=?", (d["customer_id"],)))
@@ -280,9 +325,24 @@ def draft_confirm(request: Request, did: int):
 
 
 @app.post("/drafts/{did}/approve")
-def draft_approve(request: Request, did: int, merge: str = Form("")):
+def draft_approve(request: Request, did: int, merge: str = Form(""), discount: str = Form(""),
+                  discount_reason: str = Form("")):
+    if (db.get_setting("role") or "店主") != "店主":
+        return back(f"/drafts/{did}", err="只有店主可以核准訂單（規格書 19）", embed=_embed(request))
     try:
-        oid, card = workflow.approve(did, merge_into_parent=merge == "1")
+        oid, card = workflow.approve(did, merge_into_parent=merge == "1", discount=discount,
+                                     discount_reason=discount_reason)
+    except workflow.WorkflowError as e:
+        return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
+    return back(f"/drafts/{did}?card={card}", embed=_embed(request))
+
+
+@app.post("/drafts/{did}/approve-confirm")
+def draft_approve_confirm(request: Request, did: int):
+    if (db.get_setting("role") or "店主") != "店主":
+        return back(f"/drafts/{did}", err="只有店主可以核准訂單（規格書 19）", embed=_embed(request))
+    try:
+        oid, card = workflow.approve_and_confirm(did)
     except workflow.WorkflowError as e:
         return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
     return back(f"/drafts/{did}?card={card}", embed=_embed(request))
@@ -320,7 +380,8 @@ def order_detail(request: Request, oid: str):
         raise HTTPException(404)
     lines = db.q("SELECT l.*, p.name, p.supplier, p.wholesale FROM order_lines l LEFT JOIN products p "
                  "ON p.id=l.product_id WHERE order_id=?", (oid,))
-    return render(request, "order.html", o=o, lines=lines)
+    res = db.q("SELECT * FROM reschedules WHERE order_id=? ORDER BY id", (oid,))
+    return render(request, "order.html", o=o, lines=lines, res=res)
 
 
 # ---------------- notifications ----------------
@@ -383,7 +444,23 @@ def form_page(request: Request, c: str = "K04"):
         data.append({"name": n, "category": ps[0]["category"], "frequent": freq.get(n, 0) > 0,
                      "suppliers": [{"id": p["id"], "label": extract.short_supplier(p["supplier"]), "unit": p["unit"]}
                                    for p in ps], "default": default})
-    return render(request, "form.html", customers=_customers(), cust=cust, data=data)
+    mine = db.q("SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id=o.id) n FROM orders o "
+                "WHERE o.customer_id=? AND o.status='已成立' AND o.pickup_date>=? ORDER BY o.pickup_date",
+                (c, db.today().isoformat()))
+    return render(request, "form.html", customers=_customers(), cust=cust, data=data, mine=mine)
+
+
+@app.post("/form/reschedule")
+def form_reschedule(request: Request, c: str = Form(...), order_id: str = Form(...), new_date: str = Form(...)):
+    o = db.q1("SELECT * FROM orders WHERE id=? AND customer_id=?", (order_id, c))
+    if not o:  # 客戶只看得到自己的單；改成別人的單號會被拒絕 (spec 6.3)
+        return back(f"/form?c={c}", err="找不到這張訂單")
+    with db.tx() as cx:
+        cx.execute("INSERT INTO reschedules(order_id,old_date,new_date,status,reason,created_at) VALUES (?,?,?,?,?,?)",
+                   (order_id, o["pickup_date"], new_date, "申請中", "客戶從表單申請", db.now_iso()))
+    notify.notify(f"resched:{order_id}:{new_date}", "客戶改期", "需處理", f"{order_id} 客戶申請改到 {new_date}",
+                  "核准前照原日期計算。", "/reschedules")
+    return back(f"/form?c={c}", msg="已送出改期申請，等何小姐確認", embed=_embed(request))
 
 
 @app.post("/form")
@@ -408,7 +485,9 @@ def dev(request: Request):
     calls = db.q("SELECT id,provider,model,customer_id,draft_id,ok,error,duration_ms,cost_usd,created_at "
                  "FROM llm_calls ORDER BY id DESC LIMIT 40")
     settings = {k: db.get_setting(k) for k in config.DEFAULTS}
-    return render(request, "dev.html", calls=calls, settings=settings, whisper=stt.whisper_available(),
+    bdir = config.VAR_DIR / "backups"
+    backups = sorted((p.name for p in bdir.glob("*.db")), reverse=True) if bdir.exists() else []
+    return render(request, "dev.html", calls=calls, settings=settings, whisper=stt.whisper_available(), backups=backups,
                   claude_bin=shutil.which(config.CLAUDE_BIN), data_dir=config.DATA_DIR, db_path=config.DB_PATH)
 
 
@@ -445,3 +524,8 @@ def dev_claude_check():
         return {"ok": out.returncode == 0, "output": (out.stdout or out.stderr).strip()}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "output": str(e)}
+
+
+from . import web_ops  # noqa: E402  (routes for chapters 2, 4, 5, 7–20)
+
+app.include_router(web_ops.router)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}示範模式{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>示範模式</h1><span class="muted">用教學資料（9/14 案例）走完主流程，每一步都有說明卡（規格書 16）</span></div>
+{% if not demo_mode %}
+<form method="post" action="/demo/start"><button class="btn primary big">進入示範模式</button>
+  <span class="muted">複製一份目前的資料，所有操作都在副本上，結束後正式資料沒有任何異動。</span></form>
+{% endif %}
+<ol class="steps">
+  <li><b>收到 LINE 訊息</b>：到 <a href="/sim?c=K06">LINE 模擬器</a> 按「妙香的錯字」或「綠野語音下單」。AI 整理出草稿，錯字正規化、要問的列標黃。</li>
+  <li><b>確認並核准訂單</b>：在 <a href="/drafts">訂單草稿</a> 送出確認、客戶回覆後核准。核准後的結果卡會列出批發需求怎麼變。</li>
+  <li><b>看補貨建議</b>：<a href="/replenish">補貨建議</a> 的 A10 素烤肉串是 2 箱 48 包、NT$3,360，展開「為什麼叫這個數量」看完整計算。</li>
+  <li><b>處理冷凍庫</b>：<a href="/freezer">冷凍庫</a> 9/15 尖峰 94 箱，採納延後建議後降到 81 箱以下。</li>
+  <li><b>建立並寄出採購單</b>：按「用目前建議建立採購單」→ 核准 → 寄出；到 <a href="/outbox">寄件匣</a> 打開 Excel 附件。</li>
+  <li><b>打烊</b>：<a href="/close">打烊作業</a> 產生模擬 POS → 確認取貨 → 完成；再按「進入隔天開店」。</li>
+  <li><b>晨報</b>：<a href="/morning">晨報</a> 手動試算，看 Email 與何太太的 LINE 摘要。</li>
+</ol>
+{% if demo_mode %}<form method="post" action="/demo/stop"><button class="btn">結束示範，回到正式資料</button></form>{% endif %}
+{% endblock %}

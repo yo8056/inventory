@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}驗收檢查{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>驗收檢查 <small class="muted">規格書第 20 章</small></h1>
+  <form method="post" action="/acceptance/run"><button class="btn primary">在副本上執行全部驗收</button></form></div>
+<p class="hint">每一項都在一份全新的教學資料副本上實際操作（核准、寄信、打烊、報廢…）再檢查結果；開發者自己的資料不會被動到。約需 10–30 秒。</p>
+{% if res %}
+<p>{{ fmt_ts(when) }} 執行：<b class="pass">{{ res|selectattr('ok')|list|length }}</b> 項通過、<b class="fail">{{ res|rejectattr('ok')|list|length }}</b> 項未通過。</p>
+<table class="tbl small"><tr><th>#</th><th>驗收項目</th><th>結果</th><th>證據</th></tr>
+{% for c in res %}<tr><td>{{ c.no }}</td><td>{{ c.title }}</td><td>{% if c.ok %}<span class="pass">通過</span>{% else %}<span class="fail">未通過</span>{% endif %}</td>
+  <td class="small">{% for e in c.evidence %}<div>{{ e }}</div>{% endfor %}</td></tr>{% endfor %}</table>
+{% endif %}
+{% endblock %}
