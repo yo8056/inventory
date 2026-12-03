@@ -2,7 +2,7 @@
 {% block title %}草稿 #{{ d.id }} · {{ d.customer }}{% endblock %}
 {% macro owner_label(ln) -%}
   {%- if ln.level == 0 and ln.level_reason and ln.level_reason.startswith('簡稱') -%}<span class="lv lv0" title="{{ ln.level_reason }}">簡稱</span>
-  {%- elif ln.level == 1 -%}<span class="lv lv1" title="{{ ln.level_reason }}">依客戶確認過的寫法</span>
+  {%- elif ln.level == 1 -%}<span class="lv lv1" title="{{ ln.level_reason }}">常見錯字已更正</span>
   {%- elif ln.level == 2 -%}<span class="lv lv2" title="{{ ln.level_reason }}">錯字已更正</span>
   {%- elif ln.level == 3 and not ln.product_name -%}<span class="lv lv3" title="{{ ln.level_reason }}">有多個可能</span>
   {%- elif ln.level == 4 and not ln.product_name -%}<span class="lv lv4" title="{{ ln.level_reason }}">主檔找不到</span>
@@ -61,10 +61,6 @@
       {% endif %}
     </div>
     {% endfor %}
-    {% if term_map %}
-    <h3>這位客戶確認過的寫法</h3>
-    <ul class="small">{% for t in term_map %}<li>「{{ t.written }}」→ {{ t.product_name }}</li>{% endfor %}</ul>
-    {% endif %}
   </section>
 
   <!-- right: draft -->

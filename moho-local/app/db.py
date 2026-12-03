@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS term_map (
   customer_id TEXT, written TEXT, product_name TEXT, confirmed_at TEXT, draft_id INTEGER,
   PRIMARY KEY (customer_id, written));
 
+-- 常見錯字（店方決議 2026/12/3）：所有客戶共用一份，只當作給 AI 的提示，不記是哪位客戶寫的
+CREATE TABLE IF NOT EXISTS typo_hints (
+  written TEXT PRIMARY KEY, product_name TEXT, updated_at TEXT);
+
 CREATE TABLE IF NOT EXISTS confirmations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, draft_id INTEGER, version INTEGER,
   message_id INTEGER, sent_at TEXT, deadline TEXT, status TEXT);

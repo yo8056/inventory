@@ -1,7 +1,6 @@
 """Item normalization levels (spec 6.6) and supplier resolution (spec 6.1)."""
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -34,58 +33,84 @@ class Catalog:
                       "JOIN orders o ON o.id=l.order_id JOIN products p ON p.id=l.product_id "
                       "GROUP BY o.customer_id, p.name"):
             self.freq[r["customer_id"]][r["name"]] = r["n"]
-        self.terms = {(t["customer_id"], t["written"]): t["product_name"] for t in db.q("SELECT * FROM term_map")}
+        self.hints = {t["written"]: t["product_name"] for t in db.q("SELECT * FROM typo_hints")}
 
     # ---------- item name ----------
-    def match(self, text: str, customer_id: str | None, ai_name: str | None = None) -> Match:
-        t = clean(text)
-        if ai_name not in self.by_name:
-            ai_name = None
-        if not t:
-            return Match(4, None, [ai_name] if ai_name else [], "原文是空的")
+    def plausible(self, text: str) -> list[str]:
+        """這個寫法說得通的所有品名（店方決議 2026/12/3：規則版不可以造成歧義）。
 
+        依序找，找到就停：
+        1. 和品名完全相同。
+        2. 每個字都和品名同音、字數也一樣（香姑丸 → 香菇丸、豆苞 → 豆包）。
+        3. 寫的每個字都依序出現在品名裡，同音也算（貢丸 → 素貢丸；香菇 → 香菇丸、香菇素蠔油）。
+        4. 兩邊都只差一個字（芋頭圓 → 芋頭丸）。
+        回傳不只一個，就代表有歧義，必須問客戶。"""
+        t = clean(text)
+        if not t:
+            return []
+        exact = [n for n in self.names if self.key[n] == t]
+        if exact:
+            return exact
+        same = [n for n in self.names if len(self.key[n]) == len(t) and lcs_sound(t, self.key[n]) == len(t)]
+        if same:
+            return same
+        cover = [n for n in self.names if lcs_sound(t, self.key[n]) == len(t)]
+        if cover:
+            return sorted(cover, key=lambda n: (len(self.key[n]), n))
+        part = []
+        for n in self.names:
+            m = lcs_sound(t, self.key[n])
+            if m >= 2 and m >= max(len(t), len(self.key[n])) - 1:   # 兩邊都最多只差一個字
+                part.append((m / max(len(t), len(self.key[n])), n))
+        return [n for _, n in sorted(part, key=lambda x: (-x[0], x[1]))]
+
+    def loose(self, text: str, customer_id: str | None = None) -> list[str]:
+        """只拿來給客戶選、絕不自動帶入：去掉「素」字後，一半以上的字對得上的品名。"""
+        core = clean(text).removeprefix("素")
+        if not core:
+            return []
+        need = max(1, (len(core) + 1) // 2)
+        out = [n for n in self.names if lcs_sound(core, self.key[n].removeprefix("素")) >= need]
+        freq = self.freq.get(customer_id or "", Counter())
+        return sorted(out, key=lambda n: (-lcs_sound(core, self.key[n]), -freq[n], len(self.key[n]), n))
+
+    def term_conflict(self, written: str, product_name: str) -> str | None:
+        """常見錯字表只能放沒有歧義的寫法；回傳不能存的原因，可以存就回傳 None。"""
+        others = [n for n in (self.plausible(written) or self.loose(written)) if n != product_name]
+        if not others:
+            return None
+        return (f"「{written}」也可能是{'、'.join(others[:4])}，不能設成固定對應；"
+                f"遇到這個寫法時由 AI 判斷、有歧義就問客戶")
+
+    def valid_hints(self) -> dict[str, str]:
+        """常見錯字（所有客戶共用）；有歧義或品名已不在主檔的不用。"""
+        return {clean(t): n for t, n in self.hints.items() if n in self.by_name and not self.term_conflict(t, n)}
+
+    def match(self, text: str, customer_id: str | None = None) -> Match:
+        """規則版的品名判斷（沒有接 AI 時使用）：只有剛好一個品名說得通才帶入。"""
+        t = clean(text)
+        if not t:
+            return Match(4, None, [], "原文是空的")
         for n in self.names:
             if self.key[n] == t:
                 return Match(0, n, [], "與主檔品名相同", 1.0)
-
-        mapped = self.terms.get((customer_id, t))
-        if mapped in self.by_name:
-            return Match(1, mapped, [], f"這位客戶確認過「{text}」就是「{mapped}」", 1.0)
-
-        subseq = [n for n in self.names if is_subsequence(t, self.key[n])]
-        if len(subseq) == 1 and (ai_name in (None, subseq[0])):
-            return Match(0, subseq[0], [], f"簡稱：原文的字依序出現在「{subseq[0]}」中",
-                         len(t) / len(self.key[subseq[0]]))
-
-        scored: list[tuple[float, int, str]] = []
-        need = math.ceil(len(t) / 2)
-        for n in self.names:
-            m = lcs_sound(t, self.key[n])
-            if m >= need and m > 0:
-                scored.append((m / max(len(t), len(self.key[n])), m, n))
+        mapped = self.valid_hints().get(t)
+        if mapped:
+            return Match(1, mapped, [], f"常見錯字表：「{text}」是「{mapped}」", 1.0)
+        cands = self.plausible(t)
+        if len(cands) == 1:
+            n = cands[0]
+            if is_subsequence(t, self.key[n]):
+                return Match(0, n, [], f"簡稱：原文的字依序只出現在「{n}」中", len(t) / len(self.key[n]))
+            return Match(2, n, [], f"同音或相近字，而且只有「{n}」說得通", 1.0)
+        if not cands:
+            loose = self.loose(t, customer_id)
+            if len(loose) >= 2:
+                return Match(3, None, loose[:4], "沒有一個品名完全說得通，列出可能的品名請客戶選")
+            return Match(4, None, loose, "主檔比對不到")
         freq = self.freq.get(customer_id or "", Counter())
-        scored.sort(key=lambda x: (-x[0], -freq[x[2]], x[2]))
-
-        if not scored:
-            if ai_name:
-                return Match(4, None, [ai_name], f"主檔比對不到；AI 建議「{ai_name}」，需要客戶確認")
-            return Match(4, None, [], "主檔比對不到")
-
-        top = scored[0][0]
-        ties = [n for s, _, n in scored if s == top]
-        if len(ties) == 1 and ai_name in (None, ties[0]):
-            s, m, n = scored[0]
-            return Match(2, n, [], f"同音或相近字：「{text}」→「{n}」（{m}/{max(len(t), len(self.key[n]))} 字相符）", s)
-
-        cands: list[str] = []
-        for n in ([ai_name] if ai_name else []) + ties + [n for _, _, n in scored]:
-            if n and n not in cands:
-                cands.append(n)
-        if len(ties) > 1:
-            reason = "第一名並列：" + "、".join(ties)
-        else:
-            reason = f"AI 選「{ai_name}」，程式比對第一名是「{ties[0]}」，兩者不同"
-        return Match(3, None, cands[:4], reason, top)
+        top = sorted(cands, key=lambda n: (-freq[n], cands.index(n)))[:4]
+        return Match(3, None, top, "說得通的品名不只一個：" + "、".join(cands[:6]))
 
     # ---------- supplier ----------
     def usual_supplier(self, customer_id: str | None, product: dict) -> str | None:

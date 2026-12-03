@@ -63,12 +63,21 @@ def readings(ch: str) -> frozenset[str]:
     return frozenset(pinyin(ch, style=Style.NORMAL, heteronym=True)[0])
 
 
+@lru_cache(maxsize=4096)
+def usual_reading(ch: str) -> str:
+    if pinyin is None or not ("一" <= ch <= "鿿"):
+        return ch
+    return pinyin(ch, style=Style.NORMAL, heteronym=False)[0][0]
+
+
 def same_sound(a: str, b: str) -> bool:
-    return a == b or bool(readings(a) & readings(b))
+    """a 是客戶打的字、b 是品名裡的字。客戶用注音打 b 的一般讀音時打成 a，才算同音；
+    罕見讀音不算（包也讀 fu，但「豆腐」不是「豆包」）。"""
+    return a == b or usual_reading(b) in readings(a)
 
 
 def lcs_sound(a: str, b: str) -> int:
-    """Longest common subsequence where homophones (tone ignored) count as equal."""
+    """Longest common subsequence of written text a and item name b; homophones (tone ignored) count as equal."""
     if not a or not b:
         return 0
     prev = [0] * (len(b) + 1)
