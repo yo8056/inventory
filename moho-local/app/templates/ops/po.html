@@ -16,7 +16,7 @@
 </div>
 <div class="card">
   {% if po.status in ('草稿','已核准') %}
-  <h3>核准與寄出（規格書 12.1）</h3>
+  <h3>核准與寄出</h3>
   <p class="small">只有核准過的版本才能寄出；草稿一修改，原本的核准就失效。以「單號＋核准版次」防重，連按兩次只寄一封。</p>
   {% if cap and cap.over %}<div class="flash err">核准後冷凍庫會超過 {{ cap.cap }} 箱：{% for r in cap.over %}{{ fmt_date(r.day) }} {{ r.peak }} 箱{% if not loop.last %}、{% endif %}{% endfor %}。
     <a href="/freezer">看延後建議</a></div>{% endif %}
@@ -46,7 +46,7 @@
   {% set left = l.cases * l.case_qty - l.received_qty %}
   <tr><td>{{ l.product_id }}</td><td>{{ l.name }}</td><td class="n">{{ l.cases|round(2) }}</td><td class="n">{{ l.case_qty }}</td>
     <td class="n">{{ l.unit_cost }}</td><td class="n">{{ '{:,.0f}'.format(sub) }}</td>
-    <td>{{ l.eta }}{% if l.eta < today_iso and left > 0 %} <span class="tag red">逾期</span>{% endif %}</td><td class="n">{{ l.received_qty|round(1) }}</td>
+    <td>{{ l.eta }}{% if l.eta < today_iso and left > 0 %} <span class="tag red">逾期</span>{% endif %}</td><td class="n">{{ l.received_qty|qty }}</td>
     {% if po.status in ('在途','部分到貨') %}
       <td>{% if left > 0 %}<input name="q_{{ l.id }}" type="number" class="num" step="1" value="{{ left|int }}">{% endif %}</td>
       <td>{% if left > 0 %}<input name="e_{{ l.id }}" type="date">{% endif %}</td>{% endif %}
@@ -68,7 +68,7 @@
 {% endif %}
 
 {% if po.status in ('在途','部分到貨') %}
-<h2 id="eta">改到貨日 <small class="muted">供應商說要延誤時登錄（規格書 12.3）</small></h2>
+<h2 id="eta">改到貨日 <small class="muted">供應商說要延誤時登錄</small></h2>
 <form method="post" action="/po/{{ po.id }}/eta" class="card row">
   <select name="product_id"><option value="">整張單</option>{% for l in lines if l.cases*l.case_qty - l.received_qty > 0 %}<option value="{{ l.product_id }}">{{ l.name }}</option>{% endfor %}</select>
   新日期 <input type="date" name="new_eta" required>
@@ -77,17 +77,17 @@
   <button class="btn primary">登錄</button>
   <span class="small muted">「我方要求延後／分批」不計入供應商延誤統計。登錄後立即重算，有缺口才列出三種處理方式。</span>
 </form>
-{% if gaps %}<div class="flash err">新到貨日前會賣光：{% for g in gaps %}<a href="/po/{{ po.id }}?rem={{ g.pid }}">{{ g.name }}</a>（缺 {{ '%.1f'|format(g.short) }}，{{ fmt_date(g.first_out) }} 起）{% if not loop.last %}、{% endif %}{% endfor %}</div>{% endif %}
+{% if gaps %}<div class="flash err">新到貨日前會賣光：{% for g in gaps %}<a href="/po/{{ po.id }}?rem={{ g.pid }}">{{ g.name }}</a>（缺 {{ g.short|qty }}，{{ fmt_date(g.first_out) }} 起）{% if not loop.last %}、{% endif %}{% endfor %}</div>{% endif %}
 {% endif %}
 
 {% if remedy %}
-<h2>{{ remedy.product.name }}：延誤後的三種處理方式 <small class="muted">缺口 {{ '%.1f'|format(remedy.gap) }}{{ remedy.product.unit }}，新到貨日 {{ fmt_date(remedy.eta) }} [12:22]</small></h2>
+<h2>{{ remedy.product.name }}：延誤後的三種處理方式 <small class="muted">缺口 {{ remedy.gap|qty(remedy.product.unit) }}，新到貨日 {{ fmt_date(remedy.eta) }} [12:22]</small></h2>
 <div class="grid3">
 {% for o in remedy.options %}
 <div class="card" style="{{ 'border:2px solid var(--green)' if o.recommended }}{{ ';opacity:.55' if not o.available }}">
   <h3>{{ o.title }} {% if o.recommended %}<span class="tag green">推薦</span>{% endif %}{% if not o.available %}<span class="tag">不可用</span>{% endif %}</h3>
   <p class="small">{{ o.detail }}</p>
-  <p class="small">能補 {{ '%.1f'|format(o.fills) }}，還缺 {{ '%.1f'|format(o.remain) }}{% if o.freezer_peak %}；冷凍庫尖峰 {{ o.freezer_peak }} 箱{% endif %}</p>
+  <p class="small">能補 {{ o.fills|qty(remedy.product.unit) }}，還缺 {{ o.remain|qty(remedy.product.unit) }}{% if o.freezer_peak %}；冷凍庫尖峰 {{ o.freezer_peak }} 箱{% endif %}</p>
   {% if o.needs_consent %}<p><span class="tag red">需客戶同意</span> {{ o.needs_consent|join('、') }} 慣用原供應商，不能自動替代 [01:07]</p>{% endif %}
   {% if o.available and o.key == 'substitute' %}
     <form method="post" action="/po/{{ po.id }}/substitute" class="row"><input type="hidden" name="pid" value="{{ remedy.product.id }}">

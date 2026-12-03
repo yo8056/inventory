@@ -3,7 +3,7 @@
 {% block content %}
 <div class="pagehead"><h1>通知中心</h1></div>
 <div data-autorefresh="5000"></div>
-<p class="hint">同一個來源只保留一則，數字變動時更新同一則並標「已更新」；問題解決後自動結案（規格書 15.3）。</p>
+<p class="hint">同一個來源只保留一則，數字變動時更新同一則並標「已更新」；問題解決後自動結案。</p>
 <div class="notes-list">
 {% for n in rows %}
   <div class="noti lvl-{{ n.level }} {{ 'closed' if n.status == 'closed' }}">

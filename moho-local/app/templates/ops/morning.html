@@ -4,13 +4,13 @@
 <div class="pagehead"><h1>晨報</h1><span class="muted">每天 {{ cfg.time }} 啟動一次，算完立刻寄出（本機用程式內排程代替 Cloud Scheduler）[13:29]</span></div>
 <div class="grid2">
   <div class="card"><h3>Email 預覽</h3><pre style="white-space:pre-wrap;font:inherit">{{ body }}</pre>
-    <p class="small muted">附件：預警明細_YYYYMMDD.xlsx（8 欄）、補貨建議表_YYYYMMDD.xlsx。教學設定：收件人鎖定測試信箱。</p></div>
-  <div class="card"><h3>LINE 摘要預覽（給何太太）[13:59]</h3><pre style="white-space:pre-wrap;font:inherit;background:var(--chat);padding:10px;border-radius:10px">{{ line }}</pre>
+    <p class="small muted">附件：預警明細_YYYYMMDD.xlsx（8 欄）、補貨建議表_YYYYMMDD.xlsx。收件人：何小姐、何太太（教學設定：實際改寄測試信箱）。</p></div>
+  <div class="card"><h3>LINE 摘要預覽（何太太、何小姐都會收到）[13:59]</h3><pre style="white-space:pre-wrap;font:inherit;background:var(--chat);padding:10px;border-radius:10px">{{ line }}</pre>
     <h3>LINE 綁定</h3>
     <table class="tbl small">{% for b in binds %}<tr><td>{{ b.name }}</td><td>{{ '已綁定' if b.bound else '未綁定' }}</td>
       <td>{% if not b.bound %}綁定碼 <b>{{ b.code }}</b>
         <form method="post" action="/bind" class="row"><input type="hidden" name="name" value="{{ b.name }}"><input name="code" placeholder="輸入綁定碼" class="num"><button class="btn small">模擬{{ b.name }}輸入</button></form>{% endif %}</td></tr>{% endfor %}</table>
-    <p class="small muted">何太太加入門市官方帳號好友後，輸入何小姐在這裡看到的綁定碼一次即可；未綁定收不到任何內容。</p></div>
+    <p class="small muted">何太太、何小姐各自加入門市官方帳號好友後，輸入這裡的綁定碼一次即可；兩位都會收到同一份摘要，未綁定的人收不到。</p></div>
 </div>
 <form method="post" action="/morning/run" class="row card">
   <button class="btn primary">手動試算並寄出</button>

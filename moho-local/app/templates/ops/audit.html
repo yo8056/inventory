@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}稽核紀錄{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>稽核紀錄</h1><span class="muted">操作人、前後值（規格書 19）</span></div>
+<div class="pagehead"><h1>稽核紀錄</h1><span class="muted">操作人、前後值</span></div>
 <table class="tbl small"><tr><th>時間</th><th>操作人</th><th>動作</th><th>對象</th><th>前</th><th>後</th></tr>
 {% for r in rows %}<tr><td>{{ fmt_ts(r.ts) }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.target }}</td>
   <td class="small">{{ (r.before or '')[:80] }}</td><td class="small">{{ (r.after or '')[:120] }}</td></tr>{% endfor %}</table>

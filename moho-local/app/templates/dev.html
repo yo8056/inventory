@@ -32,7 +32,7 @@
       <tr><th>教學資料</th><td><code>{{ data_dir }}</code></td></tr>
       <tr><th>資料庫</th><td><code>{{ db_path }}</code></td></tr>
     </table>
-    <h3>備份與復原（規格書 19）</h3>
+    <h3>備份與復原</h3>
     <form method="post" action="/backup" class="row"><button class="btn">備份資料庫</button></form>
     {% if backups %}<form method="post" action="/restore-verify" class="row"><select name="name">{% for b in backups %}<option>{{ b }}</option>{% endfor %}</select>
       <button class="btn">還原到獨立環境並核對數字</button></form>{% endif %}

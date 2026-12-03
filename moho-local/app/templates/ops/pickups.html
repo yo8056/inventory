@@ -3,7 +3,7 @@
 {% block content %}
 <div class="pagehead"><h1>客人取貨 {{ fmt_date(day) }}</h1>
   <div class="tabs"><a href="/pickups?day={{ prev }}">← 前一天</a><a href="/pickups">今天</a><a href="/pickups?day={{ next }}">後一天 →</a></div></div>
-<p class="hint">預設已取，只標例外（規格書 7.2）：客戶沒來點「未取」，只拿一部分點「部分取貨」並填實取量；打烊前都能改。
+<p class="hint">預設已取，只標例外：客戶沒來點「未取」，只拿一部分點「部分取貨」並填實取量；打烊前都能改。
   批發取貨不用 POS 判斷，因為 POS 沒有客戶欄位。</p>
 {% for grp in ['自取','送貨'] %}
 <h2>{{ grp }}</h2>

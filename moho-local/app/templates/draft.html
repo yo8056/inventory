@@ -95,7 +95,7 @@
     </form>
     {% if d.status not in ('已核准','已作廢') %}
     <form method="post" action="/drafts/{{ d.id }}/discount" class="discount card">
-      <h3>折讓 <small class="muted">價錢由店家決定，LINE 裡說的不算；核准時套用（規格書 6.4）</small></h3>
+      <h3>折讓 <small class="muted">價錢由店家決定，LINE 裡說的不算；核准時套用</small></h3>
       <div class="row">
         <input name="discount" value="{{ d.discount or '' }}" placeholder="金額（例 100）或 10%" class="num" style="width:150px">
         <input name="discount_reason" value="{{ d.discount_reason or '' }}" placeholder="折讓原因（有折讓時必填）" style="flex:1">

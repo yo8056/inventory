@@ -5,7 +5,7 @@
 <div class="pagehead"><h1>店家設定</h1>
   <a class="btn" href="/settings.xlsx">匯出 Excel 設定檔</a>
   <form method="post" action="/settings/import" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx" required><button class="btn">匯入</button></form></div>
-<p class="hint">所有規則都從這裡讀，不寫死睦和的數字；其他店家導入時只要改設定（規格書 5.3、16）。每次變更記錄版次、生效日與修改人。</p>
+<p class="hint">所有規則都從這裡讀，不寫死睦和的數字；其他店家導入時只要改設定。每次變更記錄版次、生效日與修改人。</p>
 <form method="post" action="/settings">
 <div class="grid2">
   <div class="card"><h3>七月 ×1.3 適用品類（素料）[08:13]</h3>
@@ -23,7 +23,7 @@
     容量 <input name="cap" type="number" class="num" value="{{ S.freezer.capacity }}"> 箱　預警 <input name="warn" type="number" class="num" value="{{ S.freezer.warn }}"> 箱</div>
   <div class="card"><h3>晨報與信件</h3>
     時間 <input name="mtime" value="{{ S.morning.time }}" class="num">　測試信箱 <input name="inbox" value="{{ S.test_inbox }}">
-    <p class="small muted">LINE 收件人：{{ S.morning.line_to|join('、') }}（必收），{{ S.morning.line_optional|join('、') }}（選用）。綁定在 <a href="/morning">晨報</a> 頁。</p></div>
+    <p class="small muted">Email 與 LINE 收件人：{{ S.morning.line_to|join('、') }}（兩位都收，內容一致）。LINE 綁定在 <a href="/morning">晨報</a> 頁。</p></div>
   <div class="card"><h3>商品群組與預估模型</h3>
     <p class="small">{% for k, v in S.groups.items() %}{{ k }} 1 組＝{{ v|join('、') }}各 1 [03:03]{% endfor %}</p>
     <p class="small">預估模型：{% for k, v in S.forecast_model.items() %}{{ k }}＝{{ '星期係數版' if v == 'weekday' else '規則版' }}；{% else %}全部規則版{% endfor %}（到 <a href="/forecast">需求預估</a> 切換）</p></div>
@@ -47,6 +47,6 @@
 {% for h in hist %}<tr><td>{{ fmt_ts(h.ts) }}</td><td>{{ h.key }}</td><td>{{ h.version }}</td><td>{{ h.actor }}</td><td class="small">{{ h.new[:120] }}</td></tr>
 {% else %}<tr><td colspan="5" class="empty">都是預設值</td></tr>{% endfor %}</table>
 
-<h2>導入設定一覽 <small class="muted">其他店家導入時要設定的參數（規格書 16）</small></h2>
+<h2>導入設定一覽 <small class="muted">其他店家導入時要設定的參數</small></h2>
 <ul class="small"><li>冷凍庫容量與預警比例</li><li>安全量天數</li><li>即期門檻</li><li>素料品類</li><li>節日係數與起訖日</li><li>晨報時間與收件人</li><li>品項主檔、供應商表（前置天數、叫貨日）、批發客戶設定（慣用廠）</li></ul>
 {% endblock %}
