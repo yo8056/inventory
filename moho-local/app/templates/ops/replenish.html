@@ -6,7 +6,10 @@
   <a class="btn" href="/replenish.xlsx">下載 補貨建議表_{{ ctx.today.strftime('%Y%m%d') }}.xlsx</a></div>
 <p class="hint">每天自動更新（POS 上傳、到貨、訂單成立或改期、延誤登錄後都會重算），何小姐決定何時叫。今天是最晚下單日的標紅。
   數字由規則引擎計算；理由只把算出來的數字寫成白話。目前 {{ n }} 項要叫，合計 NT${{ '{:,.0f}'.format(total) }}。</p>
-<form method="post" action="/replenish/po">
+<form method="post" action="/replenish/po" id="poform">
+<div class="howto card small"><b>怎麼用：</b>① 看每一列的「理由」（點「為什麼叫這個數量」展開算式）
+  → ② 勾選要叫的供應商 → ③ 按 <button class="btn small primary">用目前建議建立採購單</button>
+  → ④ 到採購單核准、寄出。不想叫的品項，到採購單草稿把箱數改成 0。</div>
 {% for sup, items in groups.items() %}
 <h2>{{ sup }} <label class="small"><input type="checkbox" name="supplier" value="{{ items[0].supplier_code }}" {{ 'checked' if items|selectattr('cases')|list }}> 建立採購單</label></h2>
 <table class="tbl small">

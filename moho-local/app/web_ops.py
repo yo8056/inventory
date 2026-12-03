@@ -37,12 +37,62 @@ def today_page(request: Request):
     cfg = store.get("freezer")
     pick = ops.pickups_for(ctx.today.isoformat())
     morning = db.q1("SELECT * FROM outbox WHERE dedup_key=?", (f"moho:{ctx.today}:晨報",))
-    drafts_open = db.q1("SELECT COUNT(*) n FROM drafts WHERE status IN ('待確認','已送確認','客戶已確認','客戶要修改')")["n"]
+    drafts_open = db.q1("SELECT COUNT(*) n FROM drafts WHERE status IN ('客戶已確認','客戶要修改')")["n"]  # 要何小姐動手的
+    drafts_waiting = db.q1("SELECT COUNT(*) n FROM drafts WHERE status IN ('待確認','已送確認')")["n"]
     counts = defaultdict(int)
     for a in res["alerts"]:
         counts[a["type"]] += 1
+    resch = db.q("SELECT * FROM reschedules WHERE status='申請中'")
+    todo = _today_todo(ctx, res, sugs, fz, cfg, pick, morning, drafts_open, resch, drafts_waiting)
     return render(request, "ops/today.html", ctx=ctx, res=res, sugs=sugs, fz=fz, cfg=cfg, pick=pick, morning=morning,
-                  drafts_open=drafts_open, counts=counts, reschedules=db.q("SELECT * FROM reschedules WHERE status='申請中'"))
+                  drafts_open=drafts_open, counts=counts, reschedules=resch, todo=todo)
+
+
+def _today_todo(ctx, res, sugs, fz, cfg, pick, morning, drafts_open, resch, drafts_waiting=0) -> list[dict]:
+    """今日待辦：把散在各頁的事依一天的順序排好，每一項直接連到處理的地方。"""
+    t = ctx.today
+    items: list[dict] = []
+
+    def add(when, title, sub, url, label, done=False, urgent=False):
+        items.append({"when": when, "title": title, "sub": sub, "url": url, "label": label, "done": done, "urgent": urgent})
+
+    add("開店前", "看晨報", "缺貨風險、即期、逾期與延誤、冷凍庫會不會滿，一封信看完" if not morning
+        else f"{morning['created_at'][11:16]} 已寄出", "/morning", "看晨報", done=bool(morning))
+    over = [r for r in fz if r["peak"] > int(cfg["warn"])]
+    if over:
+        r = over[0]
+        add("開店前", f"冷凍庫 {db.fmt_date(r['day'])} 會到 {r['peak']} 箱（容量 {cfg['capacity']}）",
+            "系統已算好要請哪家晚點送、晚幾天", "/freezer", "看延後建議", urgent=r["peak"] > int(cfg["capacity"]))
+    if res["overdue"]:
+        n = len(res["overdue"])
+        add("收貨時", f"{n} 張採購單過了預計到貨日還沒到",
+            "到了就做到貨登記；供應商說會晚就改到貨日", "/purchasing", "處理逾期", urgent=True)
+    if drafts_open:
+        add("白天", f"{drafts_open} 張訂單客戶已送出，等您確認", "AI 已和客戶補齊品項、供應商、日期；您核准才成立",
+            "/drafts", "看草稿")
+    if drafts_waiting:
+        add("白天", f"{drafts_waiting} 張草稿 AI 正在和客戶確認", "不用動手；客戶送出後會出現在上一項", "/drafts", "看進度",
+            done=True)
+    if resch:
+        add("白天", f"{len(resch)} 筆客戶改期申請", "核准後冷凍庫與補貨會重算", "/reschedules", "處理改期")
+    last = [s for s in sugs if s.cases and s.latest_order and s.latest_order <= t]
+    manual = [s for s in sugs if s.manual]
+    drafts_po = db.q1("SELECT COUNT(*) n FROM purchase_orders WHERE status IN ('草稿','已核准')")["n"]
+    if last:
+        add("白天", f"今天最晚要叫的貨 {len(last)} 項", "、".join(f"{s.name}（{s.supplier[:2]}）" for s in last[:5])
+            + ("…" if len(last) > 5 else ""), "/replenish", "看補貨建議", urgent=True)
+    if manual:
+        add("白天", f"{len(manual)} 項要您判斷要不要叫", "、".join(s.name for s in manual) + "：冷藏放不久、又不到最低訂購量",
+            "/replenish", "看理由")
+    if drafts_po:
+        add("白天", f"{drafts_po} 張採購單還沒寄出", "核准後按「寄出採購信」才會寄給供應商", "/purchasing", "核准與寄出")
+    if res["near"] or res["expired"]:
+        add("打烊前", f"即期 {len(res['near'])} 批、過期 {len(res['expired'])} 批",
+            "決定降價出清、送善緣或報廢；損失會記在報表", "/expiry", "處理即期")
+    closed = (db.get_setting("last_closed_date") or "") >= t.isoformat()
+    add("打烊", "打烊作業", f"上傳 POS、確認今日取貨（{len(pick)} 張）、完成" if not closed else "今天已打烊",
+        "/close", "開始打烊", done=closed)
+    return items
 
 
 # ---------------------------------------------------------------- 打烊作業 (2.3) & POS 匯入 (4)
@@ -195,6 +245,7 @@ def inventory_page(request: Request, day: str | None = None, storage: str = "", 
     today = db.today()
     day_d = D(day) if day else today
     ctx = Context()
+    reserved = engine.retail_reserved()
     rows = []
     for pid, p in ctx.products.items():
         if storage and p["storage"] != storage:
@@ -214,7 +265,8 @@ def inventory_page(request: Request, day: str | None = None, storage: str = "", 
             held = sum(h["qty"] - h["released"] for h in ctx.holds.get(pid, []))
             case = int(p["case_qty"] or 1)
             rows.append({"p": p, "open": r.open, "in": r.arrive, "out": r.retail + r.wholesale - r.short, "adj": 0,
-                         "close": r.close, "sell": r.close, "held": held,
+                         "close": r.close, "sell": max(r.close - reserved.get(pid, 0), 0), "held": held,
+                         "reserved": reserved.get(pid, 0),
                          "boxes": -(-r.physical // case) if p["storage"] == "冷凍" and r.physical > 0 else None,
                          "kind": "今天（預估）" if day_d == ctx.today else "預測", "row": r})
     counted = {r["product_id"] for r in db.q("SELECT DISTINCT product_id FROM batches")}

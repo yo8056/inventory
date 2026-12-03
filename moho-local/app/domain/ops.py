@@ -102,7 +102,7 @@ def post_retail(c, day: str, actor: str = "打烊作業") -> dict:
 # ---------------- pickups (spec 7) ----------------
 
 def pickups_for(day: str) -> list[dict]:
-    rows = db.q("SELECT o.*, c.name AS customer FROM orders o JOIN customers c ON c.id=o.customer_id "
+    rows = db.q("SELECT o.*, c.name AS customer, c.type AS ctype FROM orders o JOIN customers c ON c.id=o.customer_id "
                 "WHERE o.pickup_date=? AND o.status='已成立' ORDER BY o.delivery, c.name, o.id", (day,))
     for o in rows:
         o["lines"] = db.q("SELECT l.*, p.name, p.unit, p.supplier FROM order_lines l JOIN products p ON p.id=l.product_id "
@@ -129,12 +129,20 @@ def mark_pickup(order_id: str, status: str, picked: dict[int, float] | None = No
 def confirm_pickups(day: str, actor: str = "何小姐", default: bool = False) -> dict:
     """打烊確認 (or the 07:50 default). Unmarked orders become 已取 and stock is booked FEFO; 未取 becomes 寄放."""
     by = "系統預設" if default else "店員確認"
-    done, held, partial = [], [], []
+    done, held, partial, missed = [], [], [], []
     with db.tx() as c:
-        orders = c.execute("SELECT id, customer_id, pickup_status FROM orders WHERE pickup_date=? AND status='已成立' "
-                           "AND pickup_closed_at IS NULL", (day,)).fetchall()
-        for oid, cid, st in orders:
+        orders = c.execute("SELECT o.id, o.customer_id, o.pickup_status, c.type FROM orders o JOIN customers c "
+                           "ON c.id=o.customer_id WHERE o.pickup_date=? AND o.status='已成立' "
+                           "AND o.pickup_closed_at IS NULL", (day,)).fetchall()
+        for oid, cid, st, ctype in orders:
             st = st or "待取"
+            if ctype == "零售":
+                # 零售預訂：客人在門市結帳，POS 會扣庫存；這裡只結束保留，沒來拿的貨回到可售
+                new = "未取" if st == "未取" else "已取"
+                c.execute("UPDATE orders SET pickup_status=?, pickup_by=?, pickup_closed_at=? WHERE id=?",
+                          (new, by if new == "已取" else actor, db.now_iso(), oid))
+                (done if new == "已取" else missed).append(oid)
+                continue
             lines = c.execute("SELECT id, product_id, qty, picked FROM order_lines WHERE order_id=?", (oid,)).fetchall()
             for lid, pid, qty, picked in lines:
                 take = qty if st == "待取" else (picked or 0) if st == "部分取貨" else 0
@@ -164,7 +172,10 @@ def confirm_pickups(day: str, actor: str = "何小姐", default: bool = False) -
     for oid in held:
         notify.notify(f"pickup:{oid}:held", "客戶未取", "提醒", f"{oid} 客戶沒來拿，貨轉為寄放",
                       "請聯絡客戶或安排改期；寄放的貨不能賣給別人，仍占庫位。", f"/pickups?day={day}")
-    return {"done": done, "held": held, "partial": partial}
+    for oid in missed:
+        notify.notify(f"pickup:{oid}:missed", "零售預訂未取", "資訊", f"{oid} 零售客人沒來拿",
+                      "保留已取消，貨回到可售；需要的話請聯絡客人。", f"/pickups?day={day}")
+    return {"done": done, "held": held, "partial": partial, "missed": missed}
 
 
 def correct_not_picked(order_id: str, reason: str, actor: str = "何小姐") -> None:

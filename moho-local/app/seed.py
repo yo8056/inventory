@@ -34,7 +34,10 @@ def load_master(c) -> dict[str, int]:
         c.execute("INSERT INTO customers VALUES (?,?,?,?,?,?,?,?)",
                   (r["客戶代號"], r["客戶"], r["類型"], r["交貨方式"], r["慣用供應商（冷凍品）"],
                    r["慣用供應商（豆製品）"], r["慣用供應商（素三牲）"], r["聯絡人"]))
-    return {"suppliers": len(sup), "products": len(items), "customers": len(cus)}
+    # 零售客人也可以用 LINE 預訂（店方決議）：正式版是加入官方帳號的一般客人，這裡放兩位示範用
+    for rid, name, contact in RETAIL_DEMO:
+        c.execute("INSERT INTO customers VALUES (?,?,?,?,?,?,?,?)", (rid, name, RETAIL, "自取", None, None, None, contact))
+    return {"suppliers": len(sup), "products": len(items), "customers": len(cus) + len(RETAIL_DEMO)}
 
 
 def load_order_history(c) -> int:
@@ -91,8 +94,22 @@ def _outdated() -> bool:
     return not db.q1("SELECT 1 AS x FROM pos_lines LIMIT 1")
 
 
+RETAIL = "零售"
+RETAIL_DEMO = [("R01", "林小姐（零售）", "林小姐"), ("R02", "阿明（夜市攤）", "阿明")]
+
+
 def ensure_seeded() -> None:
     if config.DB_PATH.exists():
+        try:
+            db.migrate()
+            if db.q1("SELECT 1 AS x FROM customers LIMIT 1") and not db.q1("SELECT 1 AS x FROM customers WHERE type=?",
+                                                                            (RETAIL,)):
+                with db.tx() as c:  # 舊資料庫補上零售示範客人，不清資料
+                    for rid, name, contact in RETAIL_DEMO:
+                        c.execute("INSERT OR IGNORE INTO customers VALUES (?,?,?,?,?,?,?,?)",
+                                  (rid, name, RETAIL, "自取", None, None, None, contact))
+        except Exception:  # noqa: BLE001
+            pass
         try:
             if db.q1("SELECT 1 AS x FROM sqlite_master WHERE name='drafts'") and _outdated():
                 reset_all()

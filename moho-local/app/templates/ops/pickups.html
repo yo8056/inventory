@@ -11,6 +11,7 @@
 <div class="card" style="margin-bottom:10px">
   <div class="row" style="justify-content:space-between">
     <div><b>{{ o.customer }}</b> <a href="/orders/{{ o.id }}">{{ o.id }}</a>
+      {% if o.ctype == '零售' %}<span class="tag yellow" title="客人在門市結帳，POS 扣庫存；這裡只確認有沒有來拿">零售預訂・POS 結帳</span>{% endif %}
       <span class="status {{ 's-已核准' if o.pickup_status == '已取' else 's-客戶要修改' if o.pickup_status == '未取' else 's-待確認' }}">{{ o.pickup_status }}</span>
       {% if o.pickup_by %}<span class="muted small">{{ o.pickup_by }}</span>{% endif %}</div>
     {% if not o.pickup_closed_at %}
@@ -19,7 +20,7 @@
       <button class="btn small" name="status" value="未取">未取</button>
       <button class="btn small" name="status" value="待取">恢復待取</button>
     </form>
-    {% elif o.pickup_by == '系統預設' or o.pickup_status == '已取' %}
+    {% elif o.ctype != '零售' and (o.pickup_by == '系統預設' or o.pickup_status == '已取') %}
     <form method="post" action="/pickups/{{ o.id }}/correct" class="row">
       <input type="hidden" name="day" value="{{ day }}"><input name="reason" placeholder="原因（例：客戶其實沒來）">
       <button class="btn small">補登未取</button></form>
@@ -31,7 +32,7 @@
     {% for l in o.lines %}<tr><td>{{ l.name }}（{{ short(l.supplier) }}）</td><td class="n">{{ l.qty }} {{ l.unit }}</td>
       <td class="n">{% if not o.pickup_closed_at %}<input name="q_{{ l.id }}" class="num" type="number" step="1" min="0" max="{{ l.qty }}" placeholder="全部" value="{{ l.picked if l.picked is not none and o.pickup_status == '部分取貨' else '' }}">{% else %}{{ l.picked or 0 }}{% endif %}</td>
       <td class="n">{{ l.qty - (l.picked or 0) if o.pickup_closed_at else '' }}</td></tr>{% endfor %}</table>
-    {% if not o.pickup_closed_at %}<button class="btn small" name="status" value="部分取貨">存成部分取貨</button>{% endif %}
+    {% if not o.pickup_closed_at and o.ctype != '零售' %}<button class="btn small" name="status" value="部分取貨">存成部分取貨</button>{% endif %}
   </form>
 </div>
 {% else %}<p class="muted">沒有{{ grp }}的單。</p>{% endfor %}

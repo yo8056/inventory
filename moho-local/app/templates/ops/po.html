@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}採購單 {{ po.id }}{% endblock %}
 {% block content %}
-<div class="pagehead"><h1><a href="/purchasing" class="muted">採購與在途</a> / {{ po.id }}</h1>
+<div class="pagehead"><h1><a href="/purchasing" class="muted">採購單</a> / {{ po.id }}</h1>
   <div class="headtags"><span class="tag">{{ po.supplier }}</span><span class="status">{{ po.status }}</span>
     <span class="tag">第 {{ po.version }} 版{% if po.approved_version %}・核准 v{{ po.approved_version }}{% endif %}</span>
     <span class="tag">{{ po.source }}</span>{% if po.known_over_capacity %}<span class="tag red">已知超容</span>{% endif %}</div></div>
@@ -29,12 +29,14 @@
   {% endif %}
   {% else %}
   <h3>寄送</h3>
-  {% if mail %}<p>{{ fmt_ts(mail.sent_at) }} {{ mail.status }}：<a href="/outbox?id={{ mail.id }}">{{ mail.subject }}</a></p>{% endif %}
+  {% if mail %}<p>{{ fmt_ts(mail.sent_at) }} {{ mail.status }}：<a href="/outbox?id={{ mail.id }}">{{ mail.subject }}</a></p>
+  {% else %}<p class="muted small">這張是教學資料帶入的在途單（下單時還沒有這套系統），沒有寄件紀錄。</p>{% endif %}
+  {% if po.status in ('在途','部分到貨') %}<p class="small">貨到了 → 往下 <a href="#receive">到貨登記</a>；供應商說會晚 → <a href="#eta">改到貨日</a>。</p>{% endif %}
   {% endif %}
 </div>
 </div>
 
-<h2>明細</h2>
+<h2 id="receive">明細{% if po.status in ('在途','部分到貨') %}與到貨登記{% endif %}</h2>
 <form method="post" action="/po/{{ po.id }}/receive">
 <table class="tbl small">
   <tr><th>品號</th><th>品名</th><th class="n">箱數</th><th class="n">箱入數</th><th class="n">單價</th><th class="n">小計</th><th>預計到貨</th><th class="n">已收</th>
@@ -53,6 +55,8 @@
   <tr><td colspan="5" class="right"><b>合計</b></td><td class="n"><b>NT${{ '{:,.0f}'.format(ns.t) }}</b></td><td colspan="4"></td></tr>
 </table>
 {% if po.status in ('在途','部分到貨') %}
+<div class="row" style="margin-top:8px"><span class="small">到期日一樣的話：</span><input type="date" id="allexp" title="全部填同一個到期日">
+  <button type="button" class="btn small" onclick="document.querySelectorAll('input[name^=e_]').forEach(i=>i.value=document.getElementById('allexp').value)">全部套用</button></div>
 <div class="row" style="margin-top:8px"><input name="note" placeholder="備註（選填）"><button class="btn primary">到貨登記</button>
   <span class="muted small">只要改實收量、填到期日；沒收齊的量維持在途。</span></div>{% endif %}
 </form>
@@ -64,7 +68,7 @@
 {% endif %}
 
 {% if po.status in ('在途','部分到貨') %}
-<h2>改到貨日 <small class="muted">供應商說要延誤時登錄（規格書 12.3）</small></h2>
+<h2 id="eta">改到貨日 <small class="muted">供應商說要延誤時登錄（規格書 12.3）</small></h2>
 <form method="post" action="/po/{{ po.id }}/eta" class="card row">
   <select name="product_id"><option value="">整張單</option>{% for l in lines if l.cases*l.case_qty - l.received_qty > 0 %}<option value="{{ l.product_id }}">{{ l.name }}</option>{% endfor %}</select>
   新日期 <input type="date" name="new_eta" required>

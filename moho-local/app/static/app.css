@@ -312,7 +312,8 @@ details.preview summary { cursor: pointer; font-size: 13px; color: var(--green-2
 .page { max-width: 1320px; margin: 0; padding: 18px 24px 60px; min-width: 0; }
 html.embedded .shell { grid-template-columns: 1fr; }
 html.embedded .sidenav { display: none; }
-main.studio, main.sim { grid-column: 1 / -1; }
+main.studio, main.sim { grid-column: 2; min-width: 0; }
+html.embedded main.studio, html.embedded main.sim { grid-column: 1; }
 .rolebox select { padding: 2px 6px; font-size: 12px; background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.3); }
 .rolebox option { color: #000; }
 .bell { position: relative; font-size: 16px; }
@@ -347,3 +348,100 @@ main.studio, main.sim { grid-column: 1 / -1; }
 .pass { color: #1f6b35; font-weight: 700; } .fail { color: var(--red); font-weight: 700; }
 details.calc summary { cursor: pointer; color: var(--green); font-size: 12.5px; }
 details.calc ol { margin: 6px 0; padding-left: 20px; font-size: 12.5px; }
+
+/* ---------- navigation helpers ---------- */
+.sidenav a.navtour { font-weight: 700; color: var(--green); }
+.sidenav a.navtour.on { color: #fff; }
+.navdev summary { font-size: 11px; color: var(--muted); font-weight: 700; letter-spacing: .06em; margin: 12px 10px 4px; cursor: pointer; }
+.navdev a { font-size: 12.5px; }
+.finder { position: relative; flex: 1; max-width: 420px; }
+.finder input { width: 100%; padding: 5px 10px; font-size: 13px; border-radius: 16px; border: 1px solid rgba(255,255,255,.3);
+                background: rgba(255,255,255,.14); color: #fff; }
+.finder input::placeholder { color: rgba(255,255,255,.7); }
+.finder input:focus { background: #fff; color: var(--ink); outline: none; }
+.finderlist { position: absolute; top: 34px; left: 0; right: 0; background: #fff; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.18);
+              max-height: 420px; overflow-y: auto; z-index: 50; padding: 6px; }
+.finderlist a { display: block; padding: 7px 10px; border-radius: 7px; color: var(--ink); text-decoration: none; font-size: 13.5px; }
+.finderlist a small { display: block; color: var(--muted); font-size: 12px; }
+.finderlist a.sel, .finderlist a:hover { background: var(--green-soft, #e5efe9); }
+.finderlist .none { padding: 8px 10px; color: var(--muted); font-size: 13px; }
+.citetoggle { font-size: 12px; color: rgba(255,255,255,.85); cursor: pointer; white-space: nowrap; }
+.cite { display: inline-block; font-size: 10.5px; line-height: 1.5; padding: 0 5px; border-radius: 4px; background: #eef1ef; color: #6f7c78;
+        font-weight: 400; vertical-align: 1px; white-space: nowrap; }
+html.nocite .cite { display: none; }
+
+/* ---------- 今日待辦 ---------- */
+.todo { list-style: none; padding: 0; margin: 0 0 18px; counter-reset: t; }
+.todo li { display: grid; grid-template-columns: 30px 74px 1fr auto; gap: 10px; align-items: center; background: var(--card);
+           border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; box-shadow: 0 1px 0 var(--line); }
+.todo li::before { counter-increment: t; content: counter(t); width: 24px; height: 24px; border-radius: 50%; background: var(--green);
+                   color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.todo li.done::before { content: "✓"; background: #b9c6c1; }
+.todo li.done { opacity: .62; }
+.todo li.urgent { border-left: 4px solid var(--red); }
+.todo .when { font-size: 12px; color: var(--muted); }
+.todo .what b { display: block; }
+.todo .what small { color: var(--muted); }
+.disabled-why { font-size: 12px; color: var(--muted); margin-left: 8px; }
+.howto { margin: 6px 0 14px; padding: 10px 14px; background: var(--green-soft); }
+
+/* ---------- 驗收導覽 ---------- */
+body.touring main { padding-bottom: 300px !important; }
+body.touring main.sim, body.touring main.studio { padding-bottom: 0 !important; height: calc(100vh - 50px - 270px); }
+.tourpanel { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(780px, calc(100vw - 28px)); z-index: 1000;
+  background: #fffdf8; border-radius: 14px; box-shadow: 0 12px 40px rgba(20,35,32,.28), 0 0 0 1px rgba(60,93,87,.25); font-size: 13.5px;
+  padding: 10px 16px 10px; max-height: 46vh; overflow-y: auto; }
+.tourpanel.pass { box-shadow: 0 12px 40px rgba(20,35,32,.28), 0 0 0 2px #4f8f63; }
+.tourpanel.fail { box-shadow: 0 12px 40px rgba(20,35,32,.28), 0 0 0 2px var(--red); }
+.tp-head { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: baseline; margin-bottom: 8px; }
+.tp-sc { font-weight: 700; color: var(--green-2); }
+.tp-no { color: var(--muted); font-size: 12px; }
+.tp-bar { grid-column: 1 / -1; height: 4px; background: #e6e2d8; border-radius: 2px; overflow: hidden; }
+.tp-bar i { display: block; height: 100%; background: var(--green); transition: width .4s; }
+.tp-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; }
+.tp-k { color: var(--muted); font-size: 12.5px; font-weight: 700; white-space: nowrap; padding-top: 1px; }
+.tp-f { font-weight: 700; font-size: 15px; }
+.tp-req { line-height: 1.45; }
+.tp-req.more { font-size: 12.5px; color: #4d5a57; }
+.tp-rid { display: inline-block; background: var(--green); color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+.tp-ts { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.tp-quote { color: #6a5a3a; font-size: 12.5px; background: #f6f0e2; border-radius: 6px; padding: 3px 8px; margin: 3px 0 4px; }
+.tp-status { margin: 8px 0 6px; min-height: 20px; }
+.tp-doing { color: var(--green-2); }
+.tp-ok { color: #2f7a48; font-weight: 700; }
+.tp-bad { color: var(--red); font-weight: 700; }
+.tp-done { font-weight: 700; color: #2f7a48; font-size: 15px; }
+.tp-done.bad { color: var(--red); }
+.tp-end { margin-top: 8px; display: flex; gap: 8px; }
+.tp-ctl { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.tp-ctl .tp-sp { flex: 1; }
+.tourpanel button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.tourpanel button.main { background: var(--green); color: #fff; border-color: var(--green); }
+.tourpanel select { font-size: 13px; padding: 3px 6px; }
+.tourring { position: fixed; z-index: 999; pointer-events: none; border: 3px solid #e0a526; border-radius: 10px;
+  box-shadow: 0 0 0 4px rgba(224,165,38,.25); animation: tourpulse 1.4s ease-in-out infinite; }
+@keyframes tourpulse { 50% { box-shadow: 0 0 0 9px rgba(224,165,38,.08); } }
+.tourcursor { position: fixed; z-index: 1001; pointer-events: none; transition-property: left, top; transition-timing-function: ease-in-out;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.tourcursor.press svg { transform: scale(.8); }
+/* 導覽頁 */
+.tourlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+.tourcard { background: var(--card); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 1px 0 var(--line); display: flex; flex-direction: column; gap: 6px; }
+.tourcard h3 { margin: 0; font-size: 15.5px; }
+.tourcard .story { font-size: 13px; color: #4d5a57; flex: 1; }
+.tourcard .rids { display: flex; flex-wrap: wrap; gap: 3px; }
+.tourcard .rids span { font-size: 10.5px; background: var(--green-soft); color: var(--green-2); border-radius: 4px; padding: 0 4px; }
+.tourcard .last { font-size: 12px; }
+.covtbl td.q { font-size: 12px; color: #6a5a3a; }
+.covtbl td.ok { color: #2f7a48; font-weight: 700; }
+.tourpanel.review { box-shadow: 0 12px 40px rgba(20,35,32,.28), 0 0 0 2px #7a8f9a; }
+.tp-review { color: #4c6470; font-weight: 700; }
+.tourpanel button:disabled { opacity: .4; cursor: default; }
+.pb.link { text-decoration: none; background: #fff; }
+form.discount { margin: 10px 0; padding: 10px 14px; }
+form.discount h3 { margin: 0 0 6px; font-size: 14px; }
+.richmenu { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); }
+.richmenu a { background: #f7f5ef; text-align: center; padding: 9px 4px; font-size: 13px; color: var(--green-2); text-decoration: none; font-weight: 600; }
+.richmenu a:hover { background: var(--green-soft); }
+.mydraft .line { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mydraft .ask { background: var(--amber-soft); border-radius: 6px; padding: 4px 6px; font-size: 13px; }

@@ -195,6 +195,22 @@ def q1(sql: str, args: tuple | list = ()) -> dict[str, Any] | None:
 def init_schema() -> None:
     with tx() as c:
         c.executescript(SCHEMA)
+    migrate()
+
+
+MIGRATIONS = {"drafts": {"discount": "TEXT", "discount_reason": "TEXT", "submitted_at": "TEXT"}}
+
+
+def migrate() -> None:
+    """Add columns introduced later without wiping data."""
+    with tx() as c:
+        for table, cols in MIGRATIONS.items():
+            have = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+            if not have:
+                continue
+            for col, typ in cols.items():
+                if col not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
 
 # ---------- settings & clock ----------

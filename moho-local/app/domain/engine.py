@@ -268,12 +268,25 @@ def in_transit_lines() -> list[dict]:
                 "AND l.cases*l.case_qty - l.received_qty > 0.0001")
 
 
+RETAIL = "零售"
+
+
 def wholesale_due() -> list[dict]:
-    """Confirmed wholesale quantities still to ship (spec 9.1: 依最新核准的交期)."""
+    """Confirmed wholesale quantities still to ship (spec 9.1: 依最新核准的交期).
+    零售預訂不在這裡：那些量本來就在零售日均裡，只保留庫存、不另外加需求（店方決議）。"""
     return db.q("SELECT o.id AS order_id, o.customer_id, o.pickup_date, l.product_id, "
                 "l.qty - COALESCE(l.picked,0) AS qty FROM order_lines l JOIN orders o ON o.id=l.order_id "
+                "JOIN customers c ON c.id=o.customer_id "
                 "WHERE o.status='已成立' AND o.pickup_closed_at IS NULL AND COALESCE(o.pickup_status,'待取') IN ('待取','部分取貨') "
-                "AND l.qty - COALESCE(l.picked,0) > 0")
+                "AND c.type != '零售' AND l.qty - COALESCE(l.picked,0) > 0")
+
+
+def retail_reserved() -> dict[str, float]:
+    """零售預訂保留中的量（品項 → 數量）：不能賣給別人，客人來拿時走 POS 結帳。"""
+    rows = db.q("SELECT l.product_id, SUM(l.qty) q FROM order_lines l JOIN orders o ON o.id=l.order_id "
+                "JOIN customers c ON c.id=o.customer_id WHERE c.type='零售' AND o.status='已成立' "
+                "AND o.pickup_closed_at IS NULL GROUP BY l.product_id")
+    return {r["product_id"]: r["q"] for r in rows}
 
 
 # ---------------------------------------------------------------- simulation

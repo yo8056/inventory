@@ -8,6 +8,8 @@
 <div class="mobile">
   <div class="m-head">睦和素食商行・下單<small>{{ cust.name }}</small></div>
   <div class="m-body">
+    {% if last %}<button type="button" class="btn wide" id="repeat">跟上次一樣（帶入 {{ last.id }}：{{ last.lines|length }} 項）</button>
+    <p class="small muted" style="margin:4px 0 10px">帶入上一張訂單的品項與數量，可以再改；選好日期後送出。</p>{% endif %}
     <label>商品</label>
     <div class="picker">
       <input id="q" placeholder="點一下看清單，或打字搜尋（例：香）" autocomplete="off">
@@ -28,18 +30,13 @@
     </form>
   </div>
 </div>
-<div class="mobile" style="margin-top:14px"><div class="m-head">我的訂單<small>{{ cust.name }}</small></div><div class="m-body">
-  {% for o in mine %}<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0">
-    <span>{{ o.id }}・{{ fmt_date(o.pickup_date) }}・{{ o.n }} 項</span>
-    <form method="post" action="/form/reschedule" class="row"><input type="hidden" name="c" value="{{ cust.id }}"><input type="hidden" name="order_id" value="{{ o.id }}">
-      <input type="date" name="new_date" required style="width:140px"><button class="btn small">申請改期</button></form></div>
-  {% else %}<p class="muted">沒有還沒取貨的訂單</p>{% endfor %}
-  <p class="small muted">只看得到自己的單；改期要何小姐核准才生效（規格書 6.5）。</p></div></div>
+<p class="center"><a class="btn" href="/my?c={{ cust.id }}">我的訂單與草稿 →</a></p>
 <p class="hint center">規格書 6.2：只比對主檔品名、不設別名；先比「包含」，沒有結果再逐字比對（一半以上的字相符）。</p>
 {% endblock %}
 {% block scripts %}
 <script>
 const DATA = {{ data|tojson }};
+const LAST = {{ last|tojson }};
 const norm = s => s.normalize('NFKC').replace(/\s+/g, '');
 const q = document.getElementById('q'), list = document.getElementById('list');
 let composing = false, timer = null, current = null;
@@ -97,6 +94,16 @@ document.getElementById('add').onclick = () => {
   cart.set(pid, {name: current.name, sup: s.label, unit: s.unit, qty: (prev ? prev.qty : 0) + qty});
   drawCart(); q.value = ''; q.focus();
 };
+function loadLast() {
+  if (!LAST) return;
+  cart.clear();
+  LAST.lines.forEach(l => cart.set(l.pid, {name: l.name, sup: l.sup, unit: l.unit, qty: l.qty}));
+  drawCart();
+  document.querySelector('input[name=pickup]').focus();
+}
+const rb = document.getElementById('repeat');
+if (rb) rb.onclick = loadLast;
+{% if repeat %}document.addEventListener('DOMContentLoaded', loadLast);{% endif %}
 function drawCart() {
   const ul = document.getElementById('cart'); ul.innerHTML = '';
   if (!cart.size) { ul.innerHTML = '<li class="muted">還沒有商品</li>'; return; }

@@ -11,6 +11,10 @@
 {% if demo_mode %}<div class="demobar">示範模式：所有操作都在副本上進行，不會寫入正式資料。<form method="post" action="/demo/stop" class="inline"><button class="btn small">結束示範</button></form></div>{% endif %}
 <header class="topbar">
   <a class="brand" href="/today">睦和素食商行<span>本機開發版</span></a>
+  <div class="finder">
+    <input id="finder" placeholder="找功能：例如 到貨、冷凍庫滿、叫貨、報廢、改期（按 / ）" autocomplete="off">
+    <div id="finderlist" class="finderlist" hidden></div>
+  </div>
   <div class="sys">
     <span title="系統日期（開發者面板可改）">📅 {{ today }}</span>
     <span title="POS 資料截止">POS 至 {{ pos_cutoff }}</span>
@@ -20,43 +24,48 @@
         {% for r in ['店主','店員','訪客'] %}<option {{ 'selected' if role == r }}>{{ r }}</option>{% endfor %}
       </select>
     </form>
+    <label class="citetoggle" title="顯示或隱藏頁面上的需求出處（逐字稿時間、規格書章節）"><input type="checkbox" id="citetoggle"> 出處</label>
     <a href="/notifications" class="bell" title="通知中心">🔔{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
   </div>
 </header>
 <div class="shell">
 <aside class="sidenav">
-  <a href="/today" class="{{ 'on' if nav == 'today' }}">今日</a>
+  <a href="/today" class="{{ 'on' if nav == 'today' }}">今日待辦</a>
   <div class="navgroup">接單</div>
   <a href="/drafts" class="{{ 'on' if nav == 'drafts' }}">訂單草稿{% if open_drafts %}<b class="count">{{ open_drafts }}</b>{% endif %}</a>
   <a href="/orders" class="{{ 'on' if nav == 'orders' }}">訂單與改期</a>
   <a href="/pickups" class="{{ 'on' if nav == 'pickups' }}">今日取貨</a>
+  <div class="navgroup">叫貨與到貨</div>
+  <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議</a>
+  <a href="/purchasing" class="{{ 'on' if nav == 'purchasing' }}">採購單・到貨・延誤</a>
+  <a href="/freezer" class="{{ 'on' if nav == 'freezer' }}">冷凍庫</a>
   <div class="navgroup">庫存</div>
   <a href="/inventory" class="{{ 'on' if nav == 'inventory' }}">每日庫存</a>
   <a href="/future" class="{{ 'on' if nav == 'future' }}">未來庫存表</a>
-  <a href="/freezer" class="{{ 'on' if nav == 'freezer' }}">冷凍庫</a>
   <a href="/expiry" class="{{ 'on' if nav == 'expiry' }}">效期與即期</a>
   <a href="/consign" class="{{ 'on' if nav == 'consign' }}">寄售糕粿</a>
-  <div class="navgroup">叫貨</div>
-  <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議</a>
-  <a href="/purchasing" class="{{ 'on' if nav == 'purchasing' }}">採購與在途</a>
-  <a href="/forecast" class="{{ 'on' if nav == 'forecast' }}">需求預估</a>
-  <div class="navgroup">每天</div>
+  <div class="navgroup">每天固定</div>
+  <a href="/morning" class="{{ 'on' if nav == 'morning' }}">晨報（開店前）</a>
   <a href="/close" class="{{ 'on' if nav == 'close' }}">打烊作業</a>
-  <a href="/morning" class="{{ 'on' if nav == 'morning' }}">晨報</a>
-  <a href="/notifications" class="{{ 'on' if nav == 'notifications' }}">通知中心</a>
-  <a href="/reports" class="{{ 'on' if nav == 'reports' }}">報表</a>
-  <div class="navgroup">設定與說明</div>
-  <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
+  <div class="navgroup">查詢與設定</div>
+  <a href="/reports" class="{{ 'on' if nav == 'reports' }}">報表（日報・週報・損失）</a>
+  <a href="/forecast" class="{{ 'on' if nav == 'forecast' }}">需求預估</a>
   <a href="/rules" class="{{ 'on' if nav == 'rules' }}">規則說明</a>
+  <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
   <a href="/customers" class="{{ 'on' if nav == 'customers' }}">客戶與寫法</a>
   <a href="/items" class="{{ 'on' if nav == 'items' }}">品項主檔</a>
-  <div class="navgroup">開發者</div>
-  <a href="/studio">雙視窗</a>
-  <a href="/sim" class="{{ 'on' if nav == 'sim' }}">LINE 模擬器</a>
-  <a href="/form" class="{{ 'on' if nav == 'form' }}">手機表單</a>
-  <a href="/outbox" class="{{ 'on' if nav == 'outbox' }}">寄件匣</a>
-  <a href="/acceptance" class="{{ 'on' if nav == 'acceptance' }}">驗收檢查</a>
-  <a href="/dev" class="{{ 'on' if nav == 'dev' }}">開發者面板</a>
+  <a href="/notifications" class="{{ 'on' if nav == 'notifications' }}">通知中心</a>
+  <div class="navgroup">示範與驗收</div>
+  <a href="/tour" class="{{ 'on' if nav == 'tour' }} navtour">▶ 驗收導覽</a>
+  <a href="/sim" class="{{ 'on' if nav == 'sim' }}">LINE 模擬器（客戶端）</a>
+  <a href="/form" class="{{ 'on' if nav == 'form' }}">手機表單（客戶端）</a>
+  <details class="navdev" {{ 'open' if nav in ('outbox','acceptance','dev','audit') }}><summary>開發者工具</summary>
+    <a href="/studio">雙視窗</a>
+    <a href="/outbox" class="{{ 'on' if nav == 'outbox' }}">寄件匣（測試信箱）</a>
+    <a href="/acceptance" class="{{ 'on' if nav == 'acceptance' }}">驗收檢查（數字）</a>
+    <a href="/audit" class="{{ 'on' if nav == 'audit' }}">操作紀錄</a>
+    <a href="/dev" class="{{ 'on' if nav == 'dev' }}">開發者面板</a>
+  </details>
 </aside>
 <main class="{% block mainclass %}page{% endblock %}">
   {% if err %}<div class="flash err">⚠ {{ err }}</div>{% endif %}
@@ -72,6 +81,7 @@
 </main>
 </div>
 <script src="/static/app.js"></script>
+<script src="/static/tour.js"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

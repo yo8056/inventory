@@ -28,7 +28,9 @@
             </li>
           {% endfor %}
           </ol>
-          <div class="card-foot">{% for b in p.footer %}<button class="pb {{ 'main' if loop.first }} {{ 'chosen' if b.token in used }}" data-token="{{ b.token }}" {{ 'disabled' if b.token in used }}>{{ b.label }}</button>{% endfor %}</div>
+          {% if p.note %}<div class="muted small">{{ p.note }}</div>{% endif %}
+          <div class="card-foot">{% for b in p.footer %}<button class="pb {{ 'main' if loop.first }} {{ 'chosen' if b.token in used }}" data-token="{{ b.token }}" {{ 'disabled' if b.token in used }}>{{ b.label }}</button>{% endfor %}
+            {% if p.link %}<a class="pb link" href="{{ p.link.url }}">{{ p.link.label }}</a>{% endif %}</div>
           <div class="ver">草稿 #{{ p.draft_id }} 第 {{ p.version }} 版</div>
         </div>
       {% elif p and p.type == 'voice_echo' %}

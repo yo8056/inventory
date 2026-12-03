@@ -92,8 +92,14 @@ def run() -> list[Check]:
         c = case("3", "核准訂單：何小姐把 10 包改成 8 包")
         try:
             line = next(l for l in workflow.lines_of(d4["id"]) if l["product_name"] == "香菇丸")
-            cheese = next(l for l in workflow.lines_of(d4["id"]) if l["product_name"] == "起司丸")
-            workflow.edit_line(d4["id"], cheese["id"], product_id="A02", qty=None, unit_text=None)
+            # AI 已自動把草稿傳給客戶；客戶選起司丸的供應商、按「送出訂單」
+            card = db.jload(db.q1("SELECT payload FROM messages WHERE draft_id=? AND kind='flex' ORDER BY id DESC",
+                                  (d4["id"],))["payload"])
+            row = next(r for r in card["rows"] if r.get("options"))
+            workflow.handle_postback(row["options"][0]["token"], "K04")
+            workflow.handle_postback(card["footer"][0]["token"], "K04")
+            c.expect(db.q1("SELECT status FROM drafts WHERE id=?", (d4["id"],))["status"] == "客戶已確認",
+                     "AI 傳草稿給客戶，客戶選好供應商並送出")
             workflow.edit_line(d4["id"], line["id"], product_id=None, qty=8, unit_text=None)
             oid, _ = workflow.approve(d4["id"])
             q = db.q1("SELECT qty FROM order_lines WHERE order_id=? AND product_id='B02'", (oid,))["qty"]
@@ -340,7 +346,7 @@ def run() -> list[Check]:
             d = db.q1("SELECT * FROM drafts WHERE customer_id='K07'")
             c.expect(d is not None and any(l["product_name"] == "素百頁豆腐" for l in workflow.lines_of(d["id"])), "語音整理成草稿")
             did = workflow.create_form_draft("K02", [("C07", 10)], "2026-09-20")
-            c.expect(db.q1("SELECT status FROM drafts WHERE id=?", (did,))["status"] == "待確認", "表單送出成為草稿，等何小姐核准")
+            c.expect(db.q1("SELECT status FROM drafts WHERE id=?", (did,))["status"] == "客戶已確認", "表單送出成為草稿（客戶已送出），等何小姐核准")
         except Exception as e:  # noqa: BLE001
             c.expect(False, f"錯誤：{e}")
     finally:
