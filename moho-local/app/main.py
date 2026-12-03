@@ -75,6 +75,7 @@ NAV = {"today": "today", "drafts": "drafts", "orders": "orders", "pickups": "pic
 
 
 def back(url: str, err: str | None = None, msg: str | None = None, embed: bool = False) -> RedirectResponse:
+    url, _, frag = url.partition("#")  # query goes before the #anchor
     sep = "&" if "?" in url else "?"
     if err:
         url += f"{sep}err={quote(err)}"
@@ -84,7 +85,7 @@ def back(url: str, err: str | None = None, msg: str | None = None, embed: bool =
         sep = "&"
     if embed:
         url += f"{sep}embed=1"
-    return RedirectResponse(url, status_code=303)
+    return RedirectResponse(url + (f"#{frag}" if frag else ""), status_code=303)
 
 
 def _embed(request: Request) -> bool:
@@ -280,8 +281,7 @@ def draft_detail(request: Request, did: int, card: int | None = None):
     return render(request, "draft.html", d=d, lines=lines, msgs=msgs, notes=db.jload(d["notes"], []),
                   next_label=next_label, next_kind=next_kind, suggest=suggest,
                   blockers=workflow.blockers(d, lines), preview=preview, confs=confs, action=action,
-                  products=products, busy=pipeline.is_busy(d["customer_id"]),
-                  term_map=db.q("SELECT * FROM term_map WHERE customer_id=?", (d["customer_id"],)))
+                  products=products, busy=pipeline.is_busy(d["customer_id"]))
 
 
 @app.get("/drafts/{did}/state")
@@ -405,41 +405,42 @@ def notification_close(request: Request, nid: int):
 
 @app.get("/customers", response_class=HTMLResponse)
 def customers(request: Request):
-    terms = defaultdict(list)
-    for t in db.q("SELECT * FROM term_map ORDER BY confirmed_at DESC"):
-        terms[t["customer_id"]].append(t)
+    hints = db.q("SELECT * FROM typo_hints ORDER BY updated_at DESC, written")
     names = sorted({p["name"] for p in Catalog().products})
-    return render(request, "customers.html", customers=_customers(), terms=terms, names=names)
+    return render(request, "customers.html", customers=_customers(), hints=hints, names=names)
 
 
 @app.post("/terms/save")
-def term_save(request: Request, customer_id: str = Form(...), written: str = Form(...), product_name: str = Form(...),
-              old_written: str = Form("")):
-    """何小姐維護寫法對應表：新增或修改（只記品名不記供應商，規格書 6.6）。"""
+def term_save(request: Request, written: str = Form(...), product_name: str = Form(...), old_written: str = Form("")):
+    """何小姐維護常見錯字表：所有客戶共用，只當作給 AI 的提示（店方決議 2026/12/3）。"""
     from .intake.textnorm import clean
     w = clean(written)
     if (db.get_setting("role") or "店主") != "店主":
-        return back("/customers", err="只有店主可以修改寫法對應表（規格書 19）")
+        return back("/customers#typos", err="只有店主可以修改常見錯字表（規格書 19）")
     if not w:
-        return back("/customers", err="請填客戶的寫法")
-    if product_name not in {p["name"] for p in Catalog().products}:
-        return back("/customers", err=f"主檔沒有「{product_name}」")
+        return back("/customers#typos", err="請填客戶的寫法")
+    cat = Catalog()
+    if product_name not in cat.by_name:
+        return back("/customers#typos", err=f"主檔沒有「{product_name}」")
     if w == clean(product_name):
-        return back("/customers", err="寫法和品名一樣，不需要對應")
+        return back("/customers#typos", err="寫法和品名一樣，不需要列")
+    why = cat.term_conflict(w, product_name)
+    if why:
+        return back("/customers#typos", err=why)
     with db.tx() as c:
         if old_written and old_written != w:
-            c.execute("DELETE FROM term_map WHERE customer_id=? AND written=?", (customer_id, old_written))
-        c.execute("INSERT INTO term_map(customer_id,written,product_name,confirmed_at,draft_id) VALUES (?,?,?,?,NULL)"
-                  " ON CONFLICT(customer_id,written) DO UPDATE SET product_name=excluded.product_name,"
-                  " confirmed_at=excluded.confirmed_at", (customer_id, w, product_name, db.now_iso()))
-    return back("/customers", msg=f"已儲存：「{w}」→ {product_name}")
+            c.execute("DELETE FROM typo_hints WHERE written=?", (old_written,))
+        c.execute("INSERT INTO typo_hints(written,product_name,updated_at) VALUES (?,?,?) ON CONFLICT(written) "
+                  "DO UPDATE SET product_name=excluded.product_name, updated_at=excluded.updated_at",
+                  (w, product_name, db.now_iso()))
+    return back("/customers#typos", msg=f"已儲存：「{w}」→ {product_name}")
 
 
 @app.post("/terms/delete")
-def term_delete(request: Request, customer_id: str = Form(...), written: str = Form(...)):
+def term_delete(request: Request, written: str = Form(...)):
     with db.tx() as c:
-        c.execute("DELETE FROM term_map WHERE customer_id=? AND written=?", (customer_id, written))
-    return back("/customers", msg=f"已刪除寫法「{written}」", embed=_embed(request))
+        c.execute("DELETE FROM typo_hints WHERE written=?", (written,))
+    return back("/customers#typos", msg=f"已刪除「{written}」", embed=_embed(request))
 
 
 @app.get("/items", response_class=HTMLResponse)

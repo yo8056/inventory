@@ -1,32 +1,35 @@
 {% extends "base.html" %}
-{% block title %}客戶與寫法{% endblock %}
+{% block title %}客戶與常見錯字{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>客戶與寫法對應表</h1></div>
-<p class="hint">寫法對應表記的是「這位客戶這樣寫，就是指這個品項」：只記品名、不記供應商、只對這位客戶有效（規格書 6.6）。
-  客戶在 LINE 確認過錯字更正會自動記下；何小姐也可以在這裡新增、修改或刪除。零售客人沒有慣用供應商，同名品每次都會問。</p>
+<div class="pagehead"><h1>客戶與常見錯字</h1></div>
 <table class="tbl">
-  <tr><th>代號</th><th>客戶</th><th>類型</th><th>交貨</th><th>慣用：冷凍品</th><th>豆製品</th><th>素三牲</th><th>寫法對應</th></tr>
+  <tr><th>代號</th><th>客戶</th><th>類型</th><th>交貨</th><th>慣用：冷凍品</th><th>豆製品</th><th>素三牲</th></tr>
   {% for c in customers %}
   <tr data-cid="{{ c.id }}"><td>{{ c.id }}</td><td><b>{{ c.name }}</b></td><td>{{ c.type }}</td><td>{{ c.delivery }}</td>
-    <td>{{ c.usual_frozen or '—' }}</td><td>{{ c.usual_soy or '—' }}</td><td>{{ c.usual_sanseng or '—' }}</td>
-    <td class="terms">{% for t in terms[c.id] %}
-      <div class="row term">
-        <form method="post" action="/terms/save" class="row">
-          <input type="hidden" name="customer_id" value="{{ c.id }}"><input type="hidden" name="old_written" value="{{ t.written }}">
-          <input name="written" value="{{ t.written }}" style="width:90px"> →
-          <select name="product_name">{% for n in names %}<option {{ 'selected' if n == t.product_name }}>{{ n }}</option>{% endfor %}</select>
-          <button class="btn small">改</button></form>
-        <form method="post" action="/terms/delete" class="inline" onsubmit="return confirm('刪除這個寫法？下次會重新問客戶。')">
-          <input type="hidden" name="customer_id" value="{{ c.id }}"><input type="hidden" name="written" value="{{ t.written }}">
-          <button class="btn small danger" title="刪除">刪除</button></form>
-        <span class="muted small">{{ '客戶確認' if t.draft_id else '何小姐設定' }}</span>
-      </div>
-      {% endfor %}
-      <form method="post" action="/terms/save" class="row term-add">
-        <input type="hidden" name="customer_id" value="{{ c.id }}">
-        <input name="written" placeholder="客戶的寫法" style="width:90px" required> →
-        <select name="product_name">{% for n in names %}<option>{{ n }}</option>{% endfor %}</select>
-        <button class="btn small">新增</button></form></td></tr>
+    <td>{{ c.usual_frozen or '—' }}</td><td>{{ c.usual_soy or '—' }}</td><td>{{ c.usual_sanseng or '—' }}</td></tr>
   {% endfor %}
 </table>
+<p class="small muted">零售客人沒有慣用供應商，同名品每次都會問。</p>
+
+<h2 id="typos">常見錯字 <small class="muted">所有客戶共用，給 AI 參考</small></h2>
+<p class="hint">客戶寫什麼都由 AI 對回目前的品項：明顯打錯直接更正，有歧義就問客戶（規格書 6.6）。這張表只是提示 AI 常見的錯字，表上沒有的 AI 也會自己判斷。
+  <b>可能指兩個以上品項的寫法不能放</b>，例如「香菇」也可能是香菇丸或香菇素蠔油，存的時候系統會擋下來。</p>
+<div class="card typos">
+  {% for t in hints %}
+  <div class="row term" data-written="{{ t.written }}">
+    <form method="post" action="/terms/save" class="row">
+      <input type="hidden" name="old_written" value="{{ t.written }}">
+      <input name="written" value="{{ t.written }}" style="width:110px"> →
+      <select name="product_name">{% for n in names %}<option {{ 'selected' if n == t.product_name }}>{{ n }}</option>{% endfor %}</select>
+      <button class="btn small">改</button></form>
+    <form method="post" action="/terms/delete" class="inline" onsubmit="return confirm('刪除這個錯字？')">
+      <input type="hidden" name="written" value="{{ t.written }}">
+      <button class="btn small danger" title="刪除">刪除</button></form>
+  </div>
+  {% else %}<p class="muted">還沒有常見錯字</p>{% endfor %}
+  <form method="post" action="/terms/save" class="row term-add" style="margin-top:8px">
+    <input name="written" placeholder="客戶常打的錯字" style="width:110px" required> →
+    <select name="product_name">{% for n in names %}<option>{{ n }}</option>{% endfor %}</select>
+    <button class="btn small primary">新增</button></form>
+</div>
 {% endblock %}

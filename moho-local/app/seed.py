@@ -37,6 +37,7 @@ def load_master(c) -> dict[str, int]:
     # 零售客人也可以用 LINE 預訂（店方決議）：正式版是加入官方帳號的一般客人，這裡放兩位示範用
     for rid, name, contact in RETAIL_DEMO:
         c.execute("INSERT INTO customers VALUES (?,?,?,?,?,?,?,?)", (rid, name, RETAIL, "自取", None, None, None, contact))
+    seed_typos(c)
     return {"suppliers": len(sup), "products": len(items), "customers": len(cus) + len(RETAIL_DEMO)}
 
 
@@ -95,6 +96,16 @@ def _outdated() -> bool:
 
 
 RETAIL = "零售"
+# 教學資料裡妙香寫過的錯字（規格書 6.6）；只放沒有歧義的寫法
+TYPO_SEED = [("香姑丸", "香菇丸"), ("竽頭丸", "芋頭丸"), ("豆苞", "豆包"), ("面輪", "麵輪")]
+
+
+def seed_typos(c) -> None:
+    ts = db.now_iso()
+    for w, n in TYPO_SEED:
+        c.execute("INSERT OR IGNORE INTO typo_hints VALUES (?,?,?)", (w, n, ts))
+
+
 RETAIL_DEMO = [("R01", "林小姐（零售）", "林小姐"), ("R02", "阿明（夜市攤）", "阿明")]
 
 
@@ -108,6 +119,12 @@ def ensure_seeded() -> None:
                     for rid, name, contact in RETAIL_DEMO:
                         c.execute("INSERT OR IGNORE INTO customers VALUES (?,?,?,?,?,?,?,?)",
                                   (rid, name, RETAIL, "自取", None, None, None, contact))
+            if db.q1("SELECT 1 AS x FROM customers LIMIT 1") and not db.get_setting("typo_hints_seeded"):
+                db.init_schema()
+                with db.tx() as c:  # 舊資料庫：建立共用的常見錯字表，帶入教學資料的錯字與原本各客戶記下的寫法
+                    seed_typos(c)
+                    c.execute("INSERT OR IGNORE INTO typo_hints SELECT written, product_name, confirmed_at FROM term_map")
+                db.set_setting("typo_hints_seeded", "1")
         except Exception:  # noqa: BLE001
             pass
         try:
