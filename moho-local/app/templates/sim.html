@@ -3,7 +3,7 @@
 {% block mainclass %}sim{% endblock %}
 {% block content %}
 <aside class="sim-customers">
-  <div class="pane-title">批發客戶</div>
+  <div class="pane-title">客戶（批發 7 家＋零售示範）</div>
   {% for c in customers %}
   <a class="cust {% if c.id == cust.id %}on{% endif %}" href="/sim?c={{ c.id }}">
     <b>{{ c.name }}</b>
@@ -39,6 +39,11 @@
       <div class="row"><button type="button" class="btn primary" id="voicesend">送出語音</button>
         <button type="button" class="btn" id="voicecancel">取消</button></div>
     </div>
+  </div>
+  <div class="richmenu" title="LINE 圖文選單">
+    <a href="/form?c={{ cust.id }}">下單表單</a>
+    <a href="/my?c={{ cust.id }}">我的訂單</a>
+    <a href="/form?c={{ cust.id }}&repeat=1">跟上次一樣</a>
   </div>
   <div class="sim-status" id="simstatus"></div>
 </section>

@@ -235,9 +235,24 @@ def process(customer_id: str, force: bool = False) -> int | None:
     lines = built["lines"]
     asks = sum(1 for ln in lines if not ln.get("product_id"))
     fixes = sum(1 for ln in lines if ln["level"] in (1, 2))
-    body = f"{len(lines)} 項；{fixes} 項錯字已更正、{asks} 項要問客戶。" if lines else "AI 沒有整理出品項，請看原文。"
-    notify.notify(f"draft:{draft_id}:new", "新訂單草稿待確認", "需處理", f"{customer['name']} 的訂單草稿待確認",
-                  body, f"/drafts/{draft_id}")
+    sent = False
+    if lines and not ai_error:
+        # 店方決議：必要項目由 AI 和客戶補齊 → 整理完立刻把草稿傳給客戶（不用何小姐先按）
+        from . import workflow
+        try:
+            workflow.send_confirmation(draft_id)
+            sent = True
+        except workflow.WorkflowError:
+            pass
+    if sent:
+        body = (f"{len(lines)} 項；{fixes} 項錯字已更正、{asks} 項在問客戶" + ("、取貨日在問客戶" if not built["pickup_date"] else "")
+                + "。草稿已傳給客戶，客戶送出後會再通知您。")
+        notify.notify(f"draft:{draft_id}:new", "AI 正在和客戶確認", "資訊", f"{customer['name']} 的訂單草稿：AI 正在和客戶確認",
+                      body, f"/drafts/{draft_id}")
+    else:
+        body = "AI 沒有整理出品項，請看原文。" if not lines else "AI 整理失敗，請依原文處理。"
+        notify.notify(f"draft:{draft_id}:new", "訂單草稿要人工處理", "需處理", f"{customer['name']} 的訊息需要您看一下",
+                      body, f"/drafts/{draft_id}")
     if ai_error:
         notify.notify(f"draft:{draft_id}:ai_failed", "AI 整理失敗", "提醒", f"{customer['name']}：AI 整理失敗",
                       ai_error, f"/drafts/{draft_id}")

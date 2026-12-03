@@ -45,13 +45,14 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
         model=db.get_setting("claude_model"),
         stt_provider=stt.active_provider(),
         open_notifications=notify.open_count(),
-        open_drafts=db.q1("SELECT COUNT(*) AS n FROM drafts WHERE status IN ('待確認','已送確認','客戶已確認','客戶要修改')")["n"],
+        open_drafts=db.q1("SELECT COUNT(*) AS n FROM drafts WHERE status IN ('客戶已確認','客戶要修改')")["n"],
         fmt_date=db.fmt_date, fmt_ts=workflow.fmt_ts, LEVEL_LABEL=LEVEL_LABEL, short=extract.short_supplier,
         err=request.query_params.get("err"), msg=request.query_params.get("msg"),
         embed=request.query_params.get("embed") == "1",
         nav=NAV.get(request.url.path.strip("/").split("/")[0], ""),
         role=db.get_setting("role") or "店主",
         pos_cutoff=(db.get_setting("last_closed_date") or "")[5:].replace("-", "/"),
+        STATUS_LABEL=workflow.STATUS_LABEL,
         demo_mode=config.DEMO_ACTIVE,
     )
     cid = request.query_params.get("card")
@@ -69,7 +70,8 @@ NAV = {"today": "today", "drafts": "drafts", "orders": "orders", "pickups": "pic
        "purchasing": "purchasing", "po": "purchasing", "forecast": "forecast", "close": "close", "morning": "morning",
        "notifications": "notifications", "reports": "reports", "settings": "settings", "rules": "rules",
        "customers": "customers", "items": "items", "sim": "sim", "form": "form", "outbox": "outbox",
-       "acceptance": "acceptance", "dev": "dev", "pos": "close", "reschedules": "orders"}
+       "acceptance": "acceptance", "dev": "dev", "pos": "close", "reschedules": "orders",
+       "audit": "audit", "tour": "tour", "demo": "tour"}
 
 
 def back(url: str, err: str | None = None, msg: str | None = None, embed: bool = False) -> RedirectResponse:
@@ -265,7 +267,7 @@ def draft_detail(request: Request, did: int, card: int | None = None):
         m["segments"] = db.jload(m["stt_segments"], [])
         m["audio_name"] = Path(m["audio_path"]).name if m["audio_path"] else None
     preview = None
-    if workflow.needs_confirmation(lines) and d["status"] not in ("已核准", "已作廢"):
+    if d["status"] not in ("已核准", "已作廢") and workflow.active(lines):
         preview = workflow.build_confirmation(d, lines)
     confs = db.q("SELECT * FROM confirmations WHERE draft_id=? ORDER BY id DESC", (did,))
     action = db.q1("SELECT * FROM action_cards WHERE id=?", (card,)) if card else None
@@ -321,28 +323,27 @@ def draft_confirm(request: Request, did: int):
         workflow.send_confirmation(did)
     except workflow.WorkflowError as e:
         return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
-    return back(f"/drafts/{did}", msg="確認訊息已送出（看左邊的 LINE 模擬器）", embed=_embed(request))
+    return back(f"/drafts/{did}", msg="已把最新草稿再傳一次給客戶", embed=_embed(request))
+
+
+@app.post("/drafts/{did}/discount")
+def draft_discount(request: Request, did: int, discount: str = Form(""), discount_reason: str = Form("")):
+    if (db.get_setting("role") or "店主") != "店主":
+        return back(f"/drafts/{did}", err="只有店主可以設定折讓（規格書 19）", embed=_embed(request))
+    try:
+        workflow.set_discount(did, discount, discount_reason)
+    except workflow.WorkflowError as e:
+        return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
+    return back(f"/drafts/{did}", msg="折讓已記下，核准時套用" if discount.strip() else "已取消折讓",
+                embed=_embed(request))
 
 
 @app.post("/drafts/{did}/approve")
-def draft_approve(request: Request, did: int, merge: str = Form(""), discount: str = Form(""),
-                  discount_reason: str = Form("")):
+def draft_approve(request: Request, did: int, merge: str = Form("")):
     if (db.get_setting("role") or "店主") != "店主":
         return back(f"/drafts/{did}", err="只有店主可以核准訂單（規格書 19）", embed=_embed(request))
     try:
-        oid, card = workflow.approve(did, merge_into_parent=merge == "1", discount=discount,
-                                     discount_reason=discount_reason)
-    except workflow.WorkflowError as e:
-        return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
-    return back(f"/drafts/{did}?card={card}", embed=_embed(request))
-
-
-@app.post("/drafts/{did}/approve-confirm")
-def draft_approve_confirm(request: Request, did: int):
-    if (db.get_setting("role") or "店主") != "店主":
-        return back(f"/drafts/{did}", err="只有店主可以核准訂單（規格書 19）", embed=_embed(request))
-    try:
-        oid, card = workflow.approve_and_confirm(did)
+        oid, card = workflow.approve(did, merge_into_parent=merge == "1")
     except workflow.WorkflowError as e:
         return back(f"/drafts/{did}", err=str(e), embed=_embed(request))
     return back(f"/drafts/{did}?card={card}", embed=_embed(request))
@@ -407,7 +408,31 @@ def customers(request: Request):
     terms = defaultdict(list)
     for t in db.q("SELECT * FROM term_map ORDER BY confirmed_at DESC"):
         terms[t["customer_id"]].append(t)
-    return render(request, "customers.html", customers=_customers(), terms=terms)
+    names = sorted({p["name"] for p in Catalog().products})
+    return render(request, "customers.html", customers=_customers(), terms=terms, names=names)
+
+
+@app.post("/terms/save")
+def term_save(request: Request, customer_id: str = Form(...), written: str = Form(...), product_name: str = Form(...),
+              old_written: str = Form("")):
+    """何小姐維護寫法對應表：新增或修改（只記品名不記供應商，規格書 6.6）。"""
+    from .intake.textnorm import clean
+    w = clean(written)
+    if (db.get_setting("role") or "店主") != "店主":
+        return back("/customers", err="只有店主可以修改寫法對應表（規格書 19）")
+    if not w:
+        return back("/customers", err="請填客戶的寫法")
+    if product_name not in {p["name"] for p in Catalog().products}:
+        return back("/customers", err=f"主檔沒有「{product_name}」")
+    if w == clean(product_name):
+        return back("/customers", err="寫法和品名一樣，不需要對應")
+    with db.tx() as c:
+        if old_written and old_written != w:
+            c.execute("DELETE FROM term_map WHERE customer_id=? AND written=?", (customer_id, old_written))
+        c.execute("INSERT INTO term_map(customer_id,written,product_name,confirmed_at,draft_id) VALUES (?,?,?,?,NULL)"
+                  " ON CONFLICT(customer_id,written) DO UPDATE SET product_name=excluded.product_name,"
+                  " confirmed_at=excluded.confirmed_at", (customer_id, w, product_name, db.now_iso()))
+    return back("/customers", msg=f"已儲存：「{w}」→ {product_name}")
 
 
 @app.post("/terms/delete")
@@ -444,23 +469,99 @@ def form_page(request: Request, c: str = "K04"):
         data.append({"name": n, "category": ps[0]["category"], "frequent": freq.get(n, 0) > 0,
                      "suppliers": [{"id": p["id"], "label": extract.short_supplier(p["supplier"]), "unit": p["unit"]}
                                    for p in ps], "default": default})
-    mine = db.q("SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id=o.id) n FROM orders o "
-                "WHERE o.customer_id=? AND o.status='已成立' AND o.pickup_date>=? ORDER BY o.pickup_date",
-                (c, db.today().isoformat()))
-    return render(request, "form.html", customers=_customers(), cust=cust, data=data, mine=mine)
+    return render(request, "form.html", customers=_customers(), cust=cust, data=data, last=_last_order(c),
+                  repeat=request.query_params.get("repeat") == "1")
+
+
+def _last_order(c: str) -> dict | None:
+    """「跟上次一樣」：上一張成立訂單的最終版本（品項、數量、供應商），由客戶選日期後正式送出。"""
+    o = db.q1("SELECT * FROM orders WHERE customer_id=? AND status NOT IN ('已取消') "
+              "ORDER BY order_date DESC, created_at DESC LIMIT 1", (c,))
+    if not o:
+        return None
+    lines = db.q("SELECT l.product_id, l.qty, p.name, p.supplier, p.unit FROM order_lines l JOIN products p "
+                 "ON p.id=l.product_id WHERE l.order_id=?", (o["id"],))
+    return {"id": o["id"], "pickup": o["pickup_date"], "lines": [
+        {"pid": r["product_id"], "qty": int(r["qty"]), "name": r["name"], "sup": extract.short_supplier(r["supplier"]),
+         "unit": r["unit"]} for r in lines]}
+
+
+# ---------------- customer's own orders & drafts (rich menu「我的訂單」, spec 6.8) ----------------
+
+def _cust_or_404(c: str) -> dict:
+    cust = Catalog().customers.get(c)
+    if not cust:
+        raise HTTPException(404)
+    return cust
+
+
+@app.get("/my", response_class=HTMLResponse)
+def my_page(request: Request, c: str = "K04"):
+    cust = _cust_or_404(c)
+    cat = Catalog()
+    drafts = db.q("SELECT * FROM drafts WHERE customer_id=? AND status NOT IN ('已核准','已作廢') ORDER BY id DESC", (c,))
+    for d in drafts:
+        d["lines"] = [ln for ln in workflow.lines_of(d["id"]) if not ln["removed"]]
+        for ln in d["lines"]:
+            ln["opts"] = [cat.product(x) for x in ln["supplier_options"]] if not ln["product_id"] else []
+            ln["cands"] = [p for nm in ln["candidates"] for p in cat.by_name.get(nm, [])] if not ln["product_name"] else []
+            ln["product"] = cat.product(ln["product_id"]) if ln["product_id"] else None
+        d["left"] = len(workflow.open_questions(d["lines"])) + (0 if d["pickup_date"] else 1)
+    orders = db.q("SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id=o.id) n FROM orders o "
+                  "WHERE o.customer_id=? AND o.status='已成立' AND o.pickup_date>=? ORDER BY o.pickup_date",
+                  (c, db.today().isoformat()))
+    for o in orders:
+        o["lines"] = db.q("SELECT l.qty, p.name, p.unit, p.supplier FROM order_lines l JOIN products p ON p.id=l.product_id "
+                          "WHERE l.order_id=?", (o["id"],))
+    products = sorted(cat.products, key=lambda p: (p["category"], p["name"], p["id"]))
+    return render(request, "my.html", customers=_customers(), cust=cust, drafts=drafts, orders=orders, products=products)
+
+
+def _my_do(c: str, fn) -> RedirectResponse:
+    try:
+        fn()
+    except workflow.WorkflowError as e:
+        return back(f"/my?c={c}", err=str(e))
+    return back(f"/my?c={c}", msg="已更新草稿；改好後請按「送出訂單」")
+
+
+@app.post("/my/line")
+def my_line(c: str = Form(...), did: int = Form(...), lid: int = Form(...), qty: str = Form(""),
+            product_id: str = Form(""), action: str = Form("save")):
+    return _my_do(c, lambda: workflow.customer_edit_line(did, c, lid, qty=int(qty) if qty.strip().isdigit() else None,
+                                                         product_id=product_id or None, remove=action == "remove"))
+
+
+@app.post("/my/add")
+def my_add(c: str = Form(...), did: int = Form(...), product_id: str = Form(...), qty: int = Form(...)):
+    return _my_do(c, lambda: workflow.customer_add_line(did, c, product_id, qty))
+
+
+@app.post("/my/pickup")
+def my_pickup(c: str = Form(...), did: int = Form(...), pickup: str = Form(...)):
+    return _my_do(c, lambda: workflow.customer_set_pickup(did, c, date.fromisoformat(pickup).isoformat()))
+
+
+@app.post("/my/submit")
+def my_submit(c: str = Form(...), did: int = Form(...)):
+    try:
+        workflow.customer_submit(did, c)
+    except workflow.WorkflowError as e:
+        return back(f"/my?c={c}", err=str(e))
+    return back(f"/my?c={c}", msg="已送出！何小姐確認後會通知您訂單成立")
 
 
 @app.post("/form/reschedule")
 def form_reschedule(request: Request, c: str = Form(...), order_id: str = Form(...), new_date: str = Form(...)):
     o = db.q1("SELECT * FROM orders WHERE id=? AND customer_id=?", (order_id, c))
     if not o:  # 客戶只看得到自己的單；改成別人的單號會被拒絕 (spec 6.3)
-        return back(f"/form?c={c}", err="找不到這張訂單")
+        return back(f"/my?c={c}", err="找不到這張訂單")
     with db.tx() as cx:
         cx.execute("INSERT INTO reschedules(order_id,old_date,new_date,status,reason,created_at) VALUES (?,?,?,?,?,?)",
                    (order_id, o["pickup_date"], new_date, "申請中", "客戶從表單申請", db.now_iso()))
     notify.notify(f"resched:{order_id}:{new_date}", "客戶改期", "需處理", f"{order_id} 客戶申請改到 {new_date}",
                   "核准前照原日期計算。", "/reschedules")
-    return back(f"/form?c={c}", msg="已送出改期申請，等何小姐確認", embed=_embed(request))
+    return back(f"/my?c={c}", msg="已送出改期申請，等何小姐確認", embed=_embed(request))
 
 
 @app.post("/form")
@@ -474,8 +575,11 @@ async def form_submit(request: Request):
             merged[pid] = merged.get(pid, 0) + int(q)
     if not merged:
         return back(f"/form?c={c}", err="請至少加入一項商品", embed=_embed(request))
-    did = workflow.create_form_draft(c, list(merged.items()), form.get("pickup") or None)
-    return back(f"/form?c={c}", msg=f"已送出，等何小姐確認（草稿 #{did}）", embed=_embed(request))
+    if not form.get("pickup"):
+        return back(f"/form?c={c}", err="請選取貨日", embed=_embed(request))
+    did = workflow.create_form_draft(c, list(merged.items()), form.get("pickup"))
+    pipeline.send_out(c, "text", "已收到您的訂單，何小姐確認後會通知您。可以在「我的訂單」查看。")
+    return back(f"/my?c={c}", msg=f"已送出，等何小姐確認（草稿 #{did}）", embed=_embed(request))
 
 
 # ---------------- developer panel ----------------
@@ -529,3 +633,6 @@ def dev_claude_check():
 from . import web_ops  # noqa: E402  (routes for chapters 2, 4, 5, 7–20)
 
 app.include_router(web_ops.router)
+from . import tour  # noqa: E402  (驗收導覽)
+
+app.include_router(tour.router)

@@ -141,12 +141,9 @@ def build(result: dict, msgs: dict[int, dict], customer_id: str, cat: Catalog,
     pdate, pissue = parse_pickup(ptext, base_day)
     suggested = False
     if not pdate and rep and last_order is not None and last_order.get("pickup_date"):
-        # 店方決議：「跟上次一樣」沒說日期 → 依上一張訂單的取貨星期建議，何小姐確認後才算數
-        rday = date.fromisoformat((msgs.get(rep.get("msg_id")) or {}).get("created_at", base_day.isoformat())[:10])
+        # 店方決議：「跟上次一樣」沒說日期 → 帶出上一張給客戶，由客戶選日期後正式送出（同星期排第一個選項）
         wd = date.fromisoformat(last_order["pickup_date"]).weekday()
-        pdate = rday + timedelta(days=(wd - rday.weekday()) % 7 or 7)
-        pissue = f"客戶沒說日期；上一張訂單（{last_order['id']}）是星期{db.WEEKDAYS[wd]}取貨，建議 {db.fmt_date(pdate)}，請確認"
-        suggested = True
+        pissue = f"客戶沒說日期；上一張訂單（{last_order['id']}）是星期{db.WEEKDAYS[wd]}取貨，已請客戶選日期"
     return {"lines": lines, "notes": notes, "pickup_text": ptext,
             "pickup_date": pdate.isoformat() if pdate else None, "pickup_issue": pissue,
             "pickup_suggested": suggested, "intents": intents, "suspicious": suspicious}

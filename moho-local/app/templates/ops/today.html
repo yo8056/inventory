@@ -1,13 +1,22 @@
 {% extends "base.html" %}
 {% block title %}今日{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>今日 {{ today }}</h1>
-  <span class="muted">何小姐每天三段工作：開店前看晨報 → 收貨時確認到貨 → 打烊作業（規格書 2.2）</span></div>
+<div class="pagehead"><h1>今日待辦 {{ today }}</h1>
+  <span class="muted">照順序做完就好；每一項都可以直接點進去處理（規格書 2.2）</span></div>
+
+<ol class="todo">
+{% for t in todo %}<li class="{{ 'done' if t.done }} {{ 'urgent' if t.urgent and not t.done }}">
+  <span class="when">{{ t.when }}</span>
+  <span class="what"><b>{{ t.title }}</b><small>{{ t.sub }}</small></span>
+  <a class="btn small {{ '' if t.done else 'primary' }}" href="{{ t.url }}">{{ t.label }} →</a></li>{% endfor %}
+</ol>
+
+<h2>重點數字</h2>
 
 <div class="kpis">
   <a class="kpi {{ 'bad' if fz[1].peak > cfg.capacity else 'warn' if fz|selectattr('peak','gt',cfg.warn)|list else '' }}" href="/freezer">
     <small>冷凍庫（今晚／7 天最高）</small><b>{{ ctx.freezer_now() }} → {{ fz|map(attribute='peak')|max }}</b> <small>／{{ cfg.capacity }} 箱</small></a>
-  <a class="kpi {{ 'warn' if sugs }}" href="/replenish"><small>今天建議叫貨</small><b>{{ sugs|selectattr('cases')|list|length }}</b> <small>項</small></a>
+  <a class="kpi {{ 'warn' if sugs }}" href="/replenish"><small>今天建議叫貨</small><b>{{ sugs|selectattr('cases')|list|length }}</b> <small>項{% if sugs|selectattr('manual')|list %}＋{{ sugs|selectattr('manual')|list|length }} 項待您判斷{% endif %}</small></a>
   <a class="kpi {{ 'bad' if res.overdue }}" href="/purchasing"><small>在途逾期</small><b>{{ res.overdue|length }}</b> <small>張</small></a>
   <a class="kpi {{ 'warn' if res.near }}" href="/expiry"><small>即期／過期批次</small><b>{{ res.near|length }}／{{ res.expired|length }}</b></a>
   <a class="kpi {{ 'warn' if drafts_open }}" href="/drafts"><small>訂單草稿待處理</small><b>{{ drafts_open }}</b></a>
@@ -21,18 +30,14 @@
     {% else %}<p class="muted">今天的晨報還沒寄。排程 {{ cfg and '' }}07:50 自動執行，也可以 <a href="/morning">手動試算</a>。</p>{% endif %}
     <ul class="small">
       {% for k in ['缺貨風險','即期品','在途逾期','延誤','冷凍庫將滿','過期未處理','取貨未確認'] %}
-      <li>{{ k }}：<b>{{ counts[k] }}</b> 筆</li>{% endfor %}
+      <li><a href="/morning">{{ k }}</a>：<b>{{ counts[k] }}</b> 筆</li>{% endfor %}
     </ul>
   </div>
   <div class="card">
     <h3>② 收貨時：確認到貨</h3>
     {% set due = res.overdue %}
-    <p>今天預計到貨或逾期的採購單，到 <a href="/purchasing">採購與在途</a> 按「到貨登記」，只要改實收量、填到期日。</p>
-    {% if due %}<ul class="small">{% for o in due %}<li><a href="/po/{{ o.id }}">{{ o.id }}</a> {{ o.supplier }} {{ o.cases|round(0)|int }} 箱，晚 {{ o.days_late }} 天</li>{% endfor %}</ul>{% endif %}
-  </div>
-  <div class="card">
-    <h3>③ 打烊時</h3>
-    <p>上傳 POS → 確認今日取貨 → 處理即期與過期 → 完成。<a class="btn small primary" href="/close">打烊作業</a></p>
+    <p>貨到了：點下面的採購單，在「到貨登記」改實收量、填到期日。供應商說會晚：在同一頁「改到貨日」。</p>
+    {% if due %}<ul class="small">{% for o in due %}<li><a href="/po/{{ o.id }}#receive">{{ o.id }}</a> {{ o.supplier }} {{ o.cases|round(0)|int }} 箱，晚 {{ o.days_late }} 天</li>{% endfor %}</ul>{% endif %}
   </div>
   <div class="card">
     <h3>今天要叫的貨</h3>

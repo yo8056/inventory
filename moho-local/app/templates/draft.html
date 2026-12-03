@@ -15,7 +15,7 @@
 <div class="pagehead">
   <h1><a href="/drafts" class="muted">訂單草稿</a> / {{ d.customer }} <small class="muted">#{{ d.id }}</small></h1>
   <div class="headtags">
-    <span class="status s-{{ d.status }}">{{ d.status }}</span>
+    <span class="status s-{{ d.status }}">{{ STATUS_LABEL.get(d.status, d.status) }}</span>
     <span class="tag">{{ 'LINE 對話' if d.source == 'line' else '手機表單' }}</span>
     <span class="tag">{{ '自取' if d.delivery == '自取' else '送貨' }}</span>
     {% if d.ai_status == 'failed' %}<span class="tag red">AI 失敗</span>{% endif %}
@@ -73,19 +73,12 @@
     <div class="actionbar nk-{{ next_kind }}">
       <div class="ab-next"><small>下一步</small><b>{{ next_label }}</b></div>
       <div class="ab-btns">
-        {% if not blockers and preview and d.status not in ('客戶已確認','已送確認') %}
-          <form method="post" action="/drafts/{{ d.id }}/approve-confirm"><button class="btn primary big">核准並通知客戶</button></form>
-          <form method="post" action="/drafts/{{ d.id }}/confirm"><button class="btn" title="先問客戶，等客戶回覆再核准">只送確認，先不核准</button></form>
-        {% elif not blockers %}
-          <form method="post" action="/drafts/{{ d.id }}/approve">
-            <input name="discount" placeholder="折扣（金額或 10%）" class="num" style="width:120px"><input name="discount_reason" placeholder="折扣原因">
+        {% if not blockers %}
+          <form method="post" action="/drafts/{{ d.id }}/approve" class="row">
             {% if d.parent_order_id %}<select name="merge"><option value="">另成一張訂單</option><option value="1">併入 {{ d.parent_order_id }}</option></select>{% endif %}
             <button class="btn primary big">核准成立</button></form>
-        {% endif %}
-        {% if preview and d.status not in ('已送確認','客戶已確認') and blockers %}
-          <form method="post" action="/drafts/{{ d.id }}/confirm"><button class="btn primary big">送出確認給客戶</button></form>
-        {% elif preview and d.status == '已送確認' %}
-          <form method="post" action="/drafts/{{ d.id }}/confirm"><button class="btn">再送一次確認</button></form>
+        {% elif preview and d.status != '客戶已確認' %}
+          <form method="post" action="/drafts/{{ d.id }}/confirm"><button class="btn" title="AI 已自動傳過；客戶說沒收到時再傳一次">再傳一次草稿給客戶</button></form>
         {% endif %}
       </div>
       {% if blockers %}<ul class="ab-why">{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
@@ -100,11 +93,15 @@
       <span class="muted">客戶寫：{{ d.pickup_text or '（沒寫）' }}</span>
       {% if d.pickup_issue %}<span class="tag yellow">{{ d.pickup_issue }}</span>{% endif %}
     </form>
-    {% if d.pickup_suggested and d.status not in ('已核准','已作廢') %}
-    <form method="post" action="/drafts/{{ d.id }}/pickup" class="suggest">
-      <input type="hidden" name="pickup" value="{{ d.pickup_date }}">
-      取貨日是系統建議的，何小姐確認後才能核准 → <button class="btn small primary">確認 {{ fmt_date(d.pickup_date) }}</button>
-      <span class="muted small">或在上面改成別的日期後按儲存</span>
+    {% if d.status not in ('已核准','已作廢') %}
+    <form method="post" action="/drafts/{{ d.id }}/discount" class="discount card">
+      <h3>折讓 <small class="muted">價錢由店家決定，LINE 裡說的不算；核准時套用（規格書 6.4）</small></h3>
+      <div class="row">
+        <input name="discount" value="{{ d.discount or '' }}" placeholder="金額（例 100）或 10%" class="num" style="width:150px">
+        <input name="discount_reason" value="{{ d.discount_reason or '' }}" placeholder="折讓原因（有折讓時必填）" style="flex:1">
+        <button class="btn small">儲存折讓</button>
+        {% if d.discount %}<span class="tag green">已設定 {{ d.discount }}</span>{% endif %}
+      </div>
     </form>
     {% endif %}
 
@@ -175,12 +172,13 @@
 
     {% if preview %}
     <details class="preview" {{ 'open' if d.status not in ('已送確認','客戶已確認') }}>
-      <summary>給客戶的確認訊息{% if confs %}（已送 {{ confs|length }} 次）{% endif %}</summary>
+      <summary>客戶在 LINE 上看到的草稿{% if confs %}（已傳 {{ confs|length }} 次）{% endif %}</summary>
       <div class="pv-card">
         <div class="card-title">{{ preview.title }}</div>
         <ol>{% for r in preview.rows %}<li>{{ r.text }}{% if r.wrote %}<span class="wrote">（您寫：{{ r.wrote }}）</span>{% endif %}
           {% if r.question %}<div class="q">{{ r.question }} {% for o in r.options %}<span class="pbx">{{ o.label }}</span>{% endfor %}</div>{% endif %}</li>{% endfor %}</ol>
-        <div class="card-foot">{% for b in preview.footer %}<span class="pbx">{{ b.label }}</span>{% endfor %}</div>
+        {% if preview.note %}<div class="muted small">{{ preview.note }}</div>{% endif %}
+        <div class="card-foot">{% for b in preview.footer %}<span class="pbx">{{ b.label }}</span>{% endfor %}<span class="pbx">{{ preview.link.label }}</span></div>
       </div>
     </details>
     {% endif %}
@@ -195,7 +193,7 @@
     {% if confs %}
     <h3>確認訊息紀錄</h3>
     <table class="tbl small"><tr><th>送出</th><th>等候到</th><th>狀態</th></tr>
-      {% for c in confs %}<tr><td>{{ fmt_ts(c.sent_at) }}</td><td>{{ fmt_ts(c.deadline) }}</td><td>{{ {'sent':'等客戶回覆','answered':'客戶已回覆','timeout':'逾時','superseded':'已被新版取代'}[c.status] }}</td></tr>{% endfor %}
+      {% for c in confs %}<tr><td>{{ fmt_ts(c.sent_at) }}</td><td>{{ fmt_ts(c.deadline) }}</td><td>{{ {'sent':'等客戶回覆','answered':'客戶已送出','timeout':'逾時','superseded':'已被新版取代'}[c.status] }}</td></tr>{% endfor %}
     </table>
     {% endif %}
   </section>

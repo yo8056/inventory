@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}驗收導覽{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>驗收導覽</h1>
+  <span class="muted">系統自己操作網頁，走完何小姐一天會遇到的事；畫面中間下方的說明框會告訴您每一步在做什麼</span></div>
+
+<div class="card">
+  <div class="row" style="gap:18px;flex-wrap:wrap">
+    <label>播放方式 <select id="t-auto"><option value="0" selected>一步一步（按「下一步」，← → 鍵也可以）</option><option value="1">自動播放</option></select></label>
+    <label>自動播放速度 <select id="t-speed"><option value="slow">慢（解說用）</option><option value="normal" selected>標準</option><option value="fast">快</option></select></label>
+    <label>AI 整理訊息 <select id="t-ai"><option value="mock">規則版（結果固定、快）</option><option value="claude_cli">claude -p（真的 AI，每則約 10–30 秒）</option></select></label>
+    <button class="btn primary big" id="t-all">▶ 全部情境依序播放</button>
+  </div>
+  <p class="small muted" style="margin:8px 0 0">開始時會切到<b>示範資料</b>（教學資料的 9/14 開店前），每個情境都從乾淨的資料開始；
+    導覽中的操作不會寫入正式資料。結束導覽會回到正式資料。每一步標出對應的訪談原話（逐字稿時間）。</p>
+</div>
+
+<h2>使用者驗收情境 <small class="muted">{{ scenarios|length }} 個情境、{{ scenarios|sum(attribute='steps', start=[])|length }} 步</small></h2>
+<div class="tourlist">
+{% for s in scenarios %}
+  <div class="tourcard" data-sid="{{ s.id }}">
+    <h3>{{ loop.index }}. {{ s.title }}</h3>
+    <div class="story">{{ s.story }}</div>
+    <div class="rids">{% for r in s.reqs %}<span title="{{ reqs_by_id[r].need if reqs_by_id is defined else '' }}">{{ r }}</span>{% endfor %}</div>
+    <div class="row" style="justify-content:space-between">
+      <span class="small muted">{{ s.steps|length }} 步・涵蓋 {{ s.reqs|length }} 條需求</span>
+      <button class="btn small primary js-play" data-sid="{{ s.id }}">▶ 播放</button></div>
+    <div class="last" data-last="{{ s.id }}"></div>
+  </div>
+{% endfor %}
+</div>
+
+<h2>需求覆蓋表 <small class="muted">逐字稿的需求 {{ covered }}/{{ reqs|length }} 條都有驗收步驟</small></h2>
+<table class="tbl small covtbl">
+  <tr><th>編號</th><th>逐字稿</th><th>需求</th><th>原話</th><th>驗收情境</th></tr>
+  {% for r in reqs %}<tr><td><b>{{ r.id }}</b></td><td class="nowrap">[{{ r.ts }}]</td><td>{{ r.need }}</td><td class="q">{{ r.quote }}</td>
+    <td class="{{ 'ok' if cov[r.id] else 'tp-bad' }}">{% for sid in cov[r.id] %}{{ titles[sid].split('：')[0] }}{% if not loop.last %}、{% endif %}{% else %}✗ 未覆蓋{% endfor %}</td></tr>{% endfor %}
+</table>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const opts = () => ({ auto: document.getElementById('t-auto').value === '1', speed: document.getElementById('t-speed').value,
+                        ai: document.getElementById('t-ai').value });
+  const ids = [...document.querySelectorAll('.tourcard')].map(c => c.dataset.sid);
+  document.getElementById('t-all').onclick = () => window.mohoTour.start(ids, opts());
+  document.querySelectorAll('.js-play').forEach(b => b.onclick = () => window.mohoTour.start([b.dataset.sid], opts()));
+  const last = JSON.parse(localStorage.getItem('moho_tour_last') || '{}');
+  Object.entries(last).forEach(([sid, r]) => {
+    const el = document.querySelector(`[data-last="${sid}"]`);
+    if (el) el.innerHTML = r.fail ? `<span class="tp-bad">上次：${r.pass} 項通過、${r.fail} 項未通過</span>` : `<span class="tp-ok">上次：${r.pass} 項全部通過</span>`;
+  });
+})();
+</script>
+{% endblock %}

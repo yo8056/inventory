@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}我的訂單 · {{ cust.name }}{% endblock %}
+{% block mainclass %}formpage{% endblock %}
+{% block content %}
+<div class="devbar">開發模式：切換客戶身分（正式版用 LINE 登入綁定，只看得到自己的單）
+  <select onchange="location.href='/my?c='+this.value">{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == cust.id }}>{{ c.name }}</option>{% endfor %}</select>
+  <a href="/sim?c={{ cust.id }}">← 回到 LINE 對話</a>
+</div>
+
+<div class="mobile">
+  <div class="m-head">睦和素食商行・我的訂單<small>{{ cust.name }}</small></div>
+  <div class="m-body">
+    <h3>訂單草稿 <small class="muted">AI 從您的訊息整理的；送出後何小姐確認才成立</small></h3>
+    {% for d in drafts %}
+    <div class="mydraft card" data-draft="{{ d.id }}">
+      <div class="row" style="justify-content:space-between">
+        <b>草稿 #{{ d.id }}</b><span class="status s-{{ d.status }}">{{ STATUS_LABEL.get(d.status, d.status) }}</span></div>
+      {% for ln in d.lines %}
+      <div class="line" data-name="{{ ln.product_name or ln.product_text }}">
+        <div>
+          {% if ln.product %}<b>{{ ln.product.name }}</b>（{{ short(ln.product.supplier) }}）
+          {% elif ln.product_name %}<b>{{ ln.product_name }}</b>{% else %}<b>「{{ ln.product_text }}」</b>{% endif %}
+          {% if ln.product_text and ln.product_name and ln.product_text != ln.product_name and '跟上次一樣' not in ln.flags %}<small class="muted">（您寫：{{ ln.product_text }}）</small>{% endif %}
+          {% if ln.opts %}
+          <form method="post" action="/my/line" class="ask row"><input type="hidden" name="c" value="{{ cust.id }}">
+            <input type="hidden" name="did" value="{{ d.id }}"><input type="hidden" name="lid" value="{{ ln.id }}">
+            要哪一家？<select name="product_id">{% for o in ln.opts %}<option value="{{ o.id }}">{{ short(o.supplier) }}</option>{% endfor %}</select>
+            <button class="btn small primary">選這家</button></form>
+          {% elif ln.cands %}
+          <form method="post" action="/my/line" class="ask row"><input type="hidden" name="c" value="{{ cust.id }}">
+            <input type="hidden" name="did" value="{{ d.id }}"><input type="hidden" name="lid" value="{{ ln.id }}">
+            請問是哪一個？<select name="product_id">{% for o in ln.cands %}<option value="{{ o.id }}">{{ o.name }}（{{ short(o.supplier) }}）</option>{% endfor %}</select>
+            <button class="btn small primary">選這個</button></form>
+          {% elif not ln.product_name %}<div class="ask">找不到這個品項，請刪掉後從下面「加品項」選</div>{% endif %}
+        </div>
+        <form method="post" action="/my/line" class="row"><input type="hidden" name="c" value="{{ cust.id }}">
+          <input type="hidden" name="did" value="{{ d.id }}"><input type="hidden" name="lid" value="{{ ln.id }}">
+          <input name="qty" type="number" min="1" value="{{ ln.qty }}" class="num" style="width:64px">
+          <button class="btn small" name="action" value="save">改數量</button>
+          <button class="btn small danger" name="action" value="remove" title="不要這項">×</button></form>
+        <span class="muted small">{{ ln.unit or '' }}</span>
+      </div>
+      {% endfor %}
+      <form method="post" action="/my/add" class="row" style="margin-top:8px"><input type="hidden" name="c" value="{{ cust.id }}">
+        <input type="hidden" name="did" value="{{ d.id }}">
+        <select name="product_id" style="flex:1">{% for p in products if p.category != '拜拜糕粿' or cust.type != '零售' %}<option value="{{ p.id }}">{{ p.name }}（{{ short(p.supplier) }}）</option>{% endfor %}</select>
+        <input name="qty" type="number" min="1" value="1" class="num" style="width:64px"><button class="btn small">加品項</button></form>
+      <form method="post" action="/my/pickup" class="row" style="margin-top:8px"><input type="hidden" name="c" value="{{ cust.id }}">
+        <input type="hidden" name="did" value="{{ d.id }}">
+        <label>{{ '取貨日' if cust.delivery == '自取' else '送貨日' }}</label>
+        <input type="date" name="pickup" value="{{ d.pickup_date or '' }}" required><button class="btn small">{{ '改日期' if d.pickup_date else '選這天' }}</button></form>
+      <form method="post" action="/my/submit" style="margin-top:10px"><input type="hidden" name="c" value="{{ cust.id }}">
+        <input type="hidden" name="did" value="{{ d.id }}">
+        {% if d.status == '客戶已確認' %}<p class="small">✓ 已送出，等何小姐確認。之後再改的話要重新送出。</p>
+        {% else %}<button class="btn primary wide big" {{ 'disabled' if d.left }}>送出訂單</button>
+          {% if d.left %}<p class="small muted">還有 {{ d.left }} 項要選，選好才能送出。</p>{% endif %}{% endif %}
+      </form>
+    </div>
+    {% else %}<p class="muted">目前沒有草稿。直接在 LINE 傳訊息下單，或用「下單表單」。</p>{% endfor %}
+
+    <h3>已成立的訂單</h3>
+    {% for o in orders %}
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><b>{{ o.id }}</b><span>{{ fmt_date(o.pickup_date) }} {{ o.delivery }}</span></div>
+      <ul class="small">{% for l in o.lines %}<li>{{ l.name }}（{{ short(l.supplier) }}） {{ l.qty|int }} {{ l.unit }}</li>{% endfor %}</ul>
+      <form method="post" action="/form/reschedule" class="row"><input type="hidden" name="c" value="{{ cust.id }}"><input type="hidden" name="order_id" value="{{ o.id }}">
+        <input type="date" name="new_date" required style="width:150px"><button class="btn small">申請改期</button></form>
+    </div>
+    {% else %}<p class="muted">沒有還沒取貨的訂單</p>{% endfor %}
+    <p class="small muted">只看得到自己的單；改期要何小姐核准才生效（規格書 6.5）。</p>
+  </div>
+</div>
+{% endblock %}

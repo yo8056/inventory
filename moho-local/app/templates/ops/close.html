@@ -28,7 +28,8 @@
   </li>
   <li class="{{ 'done' if closed }}">
     <b>完成</b>：扣 POS 銷量、確認取貨、重算庫存、冷凍庫與補貨建議。
-    <form method="post" action="/close/finish"><button class="btn primary" {{ 'disabled' if closed or not has_pos.n }}>完成打烊</button></form>
+    <form method="post" action="/close/finish"><button class="btn primary" {{ 'disabled' if closed or not has_pos.n }}>完成打烊</button>
+      {% if not closed and not has_pos.n %}<span class="disabled-why">要先完成第 1 步（上傳今天的 POS）才能按</span>{% endif %}</form>
     {% if closed %}<form method="post" action="/close/next-day" class="row"><button class="btn">示範：進入隔天開店 →</button>
       <span class="muted small">系統日期 +1；隔天 07:50 前沒確認的取貨會依預設轉已取</span></form>{% endif %}
   </li>
