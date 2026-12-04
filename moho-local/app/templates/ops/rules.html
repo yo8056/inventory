@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}規則說明{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>規則說明</h1><span class="muted">每條規則：白話說明、公式、目前設定值、用店裡資料自動代入的例子、出處（規格書 16）</span></div>
+<div class="pagehead"><h1>規則說明</h1><span class="muted">每條規則：白話說明、公式、目前設定值、用店裡資料自動代入的例子、出處</span></div>
 {% set a = ctx.avgs['A10'] %}
 <div class="rulecard"><h3>一天賣多少（零售日均）</h3>
   <p>看最近 28 個「正常的」營業日的零售，剔除五大節、拜拜日、農曆七月和七月結束後 14 天；不夠就往前補。只算零售，批發另外加。</p>

@@ -13,7 +13,7 @@
   <tr class="rowlink" onclick="location.href='/po/{{ p.id }}'">
     <td><a href="/po/{{ p.id }}"><b>{{ p.id }}</b></a></td><td>{{ p.supplier }}</td><td>{{ p.order_date }}</td>
     <td>{{ p.next_eta or p.eta }}{% if p.id in od %} <span class="tag red">逾期</span>{% endif %}</td>
-    <td class="n">{{ (p.cases or 0)|round(1) }}</td><td class="n">{{ '{:,.0f}'.format(p.amount or 0) }}</td>
+    <td class="n">{{ (p.cases or 0)|qround }} 箱</td><td class="n">{{ '{:,.0f}'.format(p.amount or 0) }}</td>
     <td><span class="status {{ 's-待確認' if p.status == '草稿' else 's-已送確認' if p.status == '已核准' else 's-已核准' if p.status == '結案' else '' }}">{{ p.status }}</span>
       {% if p.known_over_capacity %}<span class="tag red">已知超容</span>{% endif %}</td><td class="small">{{ p.source }}</td>
     <td class="nowrap">{% if p.status == '草稿' %}<a class="btn small primary" href="/po/{{ p.id }}">核准 →</a>
@@ -23,7 +23,7 @@
   {% else %}<tr><td colspan="9" class="empty">還沒有採購單。到 <a href="/replenish">補貨建議</a> 按「用目前建議建立採購單」。</td></tr>{% endfor %}
 </table>
 
-<h2>供應商延誤統計與前置天數（規格書 11.1）</h2>
+<h2>供應商延誤統計與前置天數</h2>
 <table class="tbl small"><tr><th>供應商</th><th class="n">基本</th><th>最近 3 批（供應商的問題，準時算 0）</th><th class="n">平均晚</th><th class="n">修正</th><th class="n">採用</th><th></th></tr>
 {% for code, L in stats.items() %}<tr><td>{{ sups[code] }}</td><td class="n">{{ L.base }}</td>
   <td class="small">{% for b in L.batches %}{{ b.rv }} 晚 {{ b.late }} 天{% if not loop.last %}、{% endif %}{% endfor %}</td>

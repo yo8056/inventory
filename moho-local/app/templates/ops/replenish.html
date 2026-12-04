@@ -18,10 +18,10 @@
   {% for s in items %}
   <tr class="{{ 'cell-out' if s.late }}">
     <td><a href="/inventory/{{ s.pid }}">{{ s.name }}</a><br><small class="muted">{{ s.pid }}・{{ s.rule }}</small></td>
-    <td>{{ fmt_date(s.order_date) }}</td><td>{{ fmt_date(s.arrive) }}</td><td class="n">{{ s.lead }}</td>
-    <td class="n">{{ '%.2f'|format(s.avg) }}</td><td class="n">{{ '%.1f'|format(s.before_stock) }}</td><td class="n">{{ '%.1f'|format(s.demand7) }}</td>
-    <td class="n">{{ '%.1f'|format(s.safety8) }}</td><td class="n">{{ '%.1f'|format([s.need,0]|max) }}</td>
-    <td class="n">{% if s.manual %}<span class="tag yellow">0 箱，交何小姐判斷</span>{% elif s.cases %}<b>{{ s.cases }} 箱</b><br><small>{{ s.qty }}{{ s.unit }}・NT${{ '{:,.0f}'.format(s.amount) }}</small>{% else %}—{% endif %}</td>
+    <td>{{ fmt_date(s.order_date) }}</td><td>{{ fmt_date(s.arrive) }}</td><td class="n">{{ s.lead }} 天</td>
+    <td class="n">{{ s.avg|rate(s.unit) }}</td><td class="n">{{ s.before_stock|qty(s.unit) }}</td><td class="n">{{ s.demand7|qty(s.unit) }}</td>
+    <td class="n">{{ s.safety8|qty(s.unit) }}</td><td class="n">{{ [s.need,0]|max|qty(s.unit) }}</td>
+    <td class="n">{% if s.manual %}<span class="tag yellow">0 箱，交何小姐判斷</span>{% elif s.cases %}<b>{{ s.cases }} 箱</b><br><small>{{ s.qty|qty(s.unit) }}・NT${{ '{:,.0f}'.format(s.amount) }}</small>{% else %}—{% endif %}</td>
     <td>{% if s.latest_order %}<span class="{{ 'tag red' if s.latest_order <= ctx.today }}">{{ fmt_date(s.latest_order) }}</span>{% endif %}{% if s.late %}<br><span class="tag red">缺貨風險</span>{% endif %}</td>
     <td class="small">{{ s.reason }}
       <details class="calc"><summary>為什麼叫這個數量</summary><ol>{% for st in s.steps %}<li>{{ st }}</li>{% endfor %}</ol></details></td></tr>
@@ -29,7 +29,7 @@
 </table>
 {% else %}<p class="muted">沒有要處理的品項。</p>{% endfor %}
 <div class="row" style="margin-top:12px"><button class="btn primary big">用目前建議建立採購單</button>
-  <span class="muted small">依供應商各產生一張草稿，可以修改箱數，核准後才寄出（規格書 11.6、12.1）。</span></div>
+  <span class="muted small">依供應商各產生一張草稿，可以修改箱數，核准後才寄出。</span></div>
 </form>
 <h3>產生過的建議表</h3>
 <ul class="small">{% for f in files %}<li>{{ f.day }} {{ f.note }}（{{ fmt_ts(f.created_at) }}） <a href="/download?path={{ f.path|urlencode }}">下載</a></li>{% else %}<li class="muted">還沒有</li>{% endfor %}</ul>

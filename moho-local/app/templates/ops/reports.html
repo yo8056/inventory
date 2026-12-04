@@ -24,7 +24,7 @@
 {% elif kind == 'loss' %}
 <p>報廢 NT${{ '{:,.0f}'.format(data.total_scrap) }}・捐贈 NT${{ '{:,.0f}'.format(data.total_donate) }}</p>
 <table class="tbl small"><tr><th>原因</th><th>品項</th><th>品類</th><th class="n">數量</th><th class="n">金額</th></tr>
-{% for r in data.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|round(1) }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
+{% for r in data.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|qty(r.unit) }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
 {% else %}<tr><td colspan="5" class="empty">沒有損失紀錄</td></tr>{% endfor %}</table>
 <h3>降價出清的批次（只記數量）</h3><ul class="small">{% for c in data.clearance %}<li>{{ c.name }} {{ c.lot }}</li>{% else %}<li class="muted">沒有</li>{% endfor %}</ul>
 {% else %}

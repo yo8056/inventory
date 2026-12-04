@@ -2,7 +2,7 @@
 {% block title %}POS 匯入與大量採購{% endblock %}
 {% block content %}
 <div class="pagehead"><h1>POS 匯入紀錄與夜市大單</h1></div>
-<h2>大量採購（規格書 10.6）</h2>
+<h2>大量採購</h2>
 <p class="hint">預設仍計入日均。排除要寫原因，可以預覽前後差異；原始銷量、收款與實際出庫都不動，隨時可以還原。</p>
 <table class="tbl small"><tr><th>日期</th><th>單號</th><th>品項</th><th class="n">數量</th><th>在 28 日窗內</th><th>日均（前 → 後）</th><th>狀態</th><th></th></tr>
 {% for b in bulk %}{% set pv = preview[b.id] %}

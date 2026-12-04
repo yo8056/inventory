@@ -12,11 +12,11 @@
 <div class="card">
   <h3>批次（先到期先出）</h3>
   <table class="tbl small"><tr><th>批號</th><th>到貨</th><th>到期</th><th class="n">數量</th><th>狀態</th></tr>
-  {% for b in bs %}<tr><td>{{ b.lot }}</td><td>{{ b.arrival or '' }}</td><td>{{ b.expiry or '—' }}</td><td class="n">{{ b.qty|round(1) }}</td>
+  {% for b in bs %}<tr><td>{{ b.lot }}</td><td>{{ b.arrival or '' }}</td><td>{{ b.expiry or '—' }}</td><td class="n">{{ b.qty|qty(p.unit) }}</td>
     <td><span class="tag {{ 'red' if b.status in ('過期','缺效期') else 'yellow' if b.status == '即期' else '' }}">{{ b.status }}</span>{% if b.clearance %}<span class="tag">出清</span>{% endif %}</td></tr>
   {% else %}<tr><td colspan="5" class="empty">沒有庫存</td></tr>{% endfor %}</table>
   {% if transit %}<h3>在途</h3><ul class="small">{% for t in transit %}<li><a href="/po/{{ t.po }}">{{ t.po }}</a> {{ t.cases }} 箱，預計 {{ t.eta }}</li>{% endfor %}</ul>{% endif %}
-  {% if whole %}<h3>已確認的批發</h3><ul class="small">{% for w in whole %}<li><a href="/orders/{{ w.order_id }}">{{ w.order_id }}</a> {{ w.pickup_date }} {{ w.qty }}{{ p.unit }}</li>{% endfor %}</ul>{% endif %}
+  {% if whole %}<h3>已確認的批發</h3><ul class="small">{% for w in whole %}<li><a href="/orders/{{ w.order_id }}">{{ w.order_id }}</a> {{ w.pickup_date }} {{ w.qty|qty(p.unit) }}</li>{% endfor %}</ul>{% endif %}
 </div>
 <div class="card">
   <h3>補貨</h3>
@@ -45,5 +45,5 @@
 
 <h2>異動事件 <small class="muted">最近 60 筆；庫存不直接改總數</small></h2>
 <table class="tbl small"><tr><th>日期</th><th>類型</th><th class="n">數量</th><th>單據</th><th>登錄人</th><th>備註</th></tr>
-{% for e in events %}<tr><td>{{ e.date }}</td><td>{{ e.type }}</td><td class="n">{{ '%+.1f'|format(e.qty) }}</td><td>{{ e.ref }}</td><td>{{ e.actor }}</td><td>{{ e.note or '' }}</td></tr>{% endfor %}</table>
+{% for e in events %}<tr><td>{{ e.date }}</td><td>{{ e.type }}</td><td class="n">{{ '%+d'|format(e.qty|qround) }} {{ p.unit }}</td><td>{{ e.ref }}</td><td>{{ e.actor }}</td><td>{{ e.note or '' }}</td></tr>{% endfor %}</table>
 {% endblock %}

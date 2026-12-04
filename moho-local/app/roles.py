@@ -22,6 +22,6 @@ def actor() -> str:
 def guard(allowed: tuple[str, ...], url: str, what: str):
     if role() not in allowed:
         sep = "&" if "?" in url else "?"
-        return RedirectResponse(f"{url}{sep}err={quote(f'目前身分是「{role()}」，不能{what}（規格書 19 章）')}",
+        return RedirectResponse(f"{url}{sep}err={quote(f'目前身分是「{role()}」，不能{what}')}",
                                 status_code=303)
     return None

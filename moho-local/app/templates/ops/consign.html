@@ -8,7 +8,7 @@
 {% if plan %}
 <div class="card">
   <h3>下一個拜拜日：{{ plan.festival.name }} {{ plan.festival.date }}</h3>
-  {% if not plan.found %}<div class="flash info">沒有上一次「{{ plan.festival.name.split('（')[0] }}」的門市銷售紀錄，請何小姐自行決定進貨量（規格書 14）。</div>{% endif %}
+  {% if not plan.found %}<div class="flash info">沒有上一次「{{ plan.festival.name.split('（')[0] }}」的門市銷售紀錄，請何小姐自行決定進貨量。</div>{% endif %}
   <table class="tbl small"><tr><th>品項</th><th class="n">已確認批發</th><th class="n">上次同節門市銷量</th><th class="n">建議進貨</th></tr>
   {% for i in plan['items'] %}<tr><td>{{ i.name }}</td><td class="n">{{ i.whole|int }}</td><td class="n">{{ i.last_retail|int if i.last_retail is not none else '無紀錄' }}</td>
     <td class="n">{{ i.suggest|int if plan.found else '請自行決定' }}</td></tr>{% endfor %}</table>

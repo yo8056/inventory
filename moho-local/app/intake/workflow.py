@@ -422,7 +422,7 @@ def set_discount(draft_id: int, discount: str, reason: str) -> None:
         except ValueError:
             raise WorkflowError("折讓請填金額（例 100）或百分比（例 10%）") from None
         if not reason.strip():
-            raise WorkflowError("輸入折讓時原因必填（規格書 6.4）")
+            raise WorkflowError("輸入折讓時原因必填")
     with db.tx() as c:
         c.execute("UPDATE drafts SET discount=?, discount_reason=?, updated_at=? WHERE id=?",
                   (discount or None, reason.strip() or None, db.now_iso(), draft_id))
@@ -541,7 +541,7 @@ def approve(draft_id: int, merge_into_parent: bool = False, send_summary: bool =
     discount = (discount or draft.get("discount") or "").strip()
     discount_reason = discount_reason or draft.get("discount_reason") or ""
     if discount and not discount_reason.strip():
-        raise WorkflowError("輸入折讓時原因必填（規格書 6.4）")
+        raise WorkflowError("輸入折讓時原因必填")
     cat = Catalog()
     cust = cat.customers[draft["customer_id"]]
     retail = cust["type"] == "零售"

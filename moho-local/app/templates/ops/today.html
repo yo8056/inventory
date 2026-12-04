@@ -2,7 +2,7 @@
 {% block title %}今日{% endblock %}
 {% block content %}
 <div class="pagehead"><h1>今日待辦 {{ today }}</h1>
-  <span class="muted">照順序做完就好；每一項都可以直接點進去處理（規格書 2.2）</span></div>
+  <span class="muted">照順序做完就好；每一項都可以直接點進去處理</span></div>
 
 <ol class="todo">
 {% for t in todo %}<li class="{{ 'done' if t.done }} {{ 'urgent' if t.urgent and not t.done }}">
