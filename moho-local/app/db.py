@@ -86,6 +86,26 @@ CREATE TABLE IF NOT EXISTS term_map (
 CREATE TABLE IF NOT EXISTS typo_hints (
   written TEXT PRIMARY KEY, product_name TEXT, updated_at TEXT);
 
+-- LINE 好友：加好友就記下，何小姐指認是哪位客戶（店方決議 2026/12/4）；店家人員用綁定碼
+CREATE TABLE IF NOT EXISTS line_users (
+  user_id TEXT PRIMARY KEY, display_name TEXT, picture_url TEXT, status TEXT, followed_at TEXT, last_seen TEXT,
+  customer_id TEXT, staff_name TEXT, bound_at TEXT, bound_by TEXT);
+
+-- 供應商從採購信的連結回報交期；何小姐預覽後才採納
+CREATE TABLE IF NOT EXISTS supplier_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, po_id TEXT, product_id TEXT, new_eta TEXT, first_qty REAL, first_date TEXT,
+  note TEXT, status TEXT DEFAULT '待處理', created_at TEXT, decided_at TEXT, decided_by TEXT, reason TEXT);
+
+-- POS 匯入的每一次執行（排程或手動）
+CREATE TABLE IF NOT EXISTS pos_import_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, started_at TEXT, finished_at TEXT, trigger TEXT, actor TEXT,
+  folder TEXT, status TEXT, files INTEGER, today_rows INTEGER, summary TEXT, acknowledged_at TEXT);
+
+-- 錯字修正建議：客戶送出的草稿裡被更正過的寫法，累積次數，給何小姐決定要不要加進常見錯字表
+CREATE TABLE IF NOT EXISTS typo_suggestions (
+  written TEXT, product_name TEXT, count INTEGER DEFAULT 0, first_seen TEXT, last_seen TEXT,
+  example TEXT, status TEXT DEFAULT '待處理', PRIMARY KEY (written, product_name));
+
 CREATE TABLE IF NOT EXISTS confirmations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, draft_id INTEGER, version INTEGER,
   message_id INTEGER, sent_at TEXT, deadline TEXT, status TEXT);
@@ -202,7 +222,12 @@ def init_schema() -> None:
     migrate()
 
 
-MIGRATIONS = {"drafts": {"discount": "TEXT", "discount_reason": "TEXT", "submitted_at": "TEXT"}}
+MIGRATIONS = {"drafts": {"discount": "TEXT", "discount_reason": "TEXT", "submitted_at": "TEXT"},
+              # 採購信：寄出前可編輯（主旨、內文）；供應商回報連結（規格書 21.3，店方決議 2026/12/4 實作）
+              "purchase_orders": {"mail_subject": "TEXT", "mail_body": "TEXT", "reply_token": "TEXT"},
+              # POS 介接匯入：每個檔的結果與原因（店方決議 2026/12/4）
+              "pos_imports": {"status": "TEXT", "source": "TEXT", "file_sha": "TEXT", "run_id": "INTEGER",
+                              "encoding": "TEXT", "skipped": "TEXT", "warnings": "TEXT", "error": "TEXT"}}
 
 
 def migrate() -> None:

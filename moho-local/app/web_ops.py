@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from . import config, db, notify
-from .domain import alerts, engine, excelout, ops, purchasing, replenish, reports, store
+from .domain import alerts, engine, excelout, ops, posimport, purchasing, replenish, reports, store
 from .domain.engine import CONSIGN, Context, D
 from .domain.ops import OpsError
 from .main import back, render
@@ -86,6 +86,10 @@ def _today_todo(ctx, res, sugs, fz, cfg, pick, morning, drafts_open, resch, draf
             "/replenish", "看理由")
     if drafts_po:
         add("白天", f"{drafts_po} 張採購單還沒寄出", "核准後按「寄出採購信」才會寄給供應商", "/purchasing", "核准與寄出")
+    sug = db.q1("SELECT COUNT(*) n FROM typo_suggestions WHERE status='待處理' AND count>=2")["n"]
+    if sug:
+        add("白天", f"{sug} 個錯字修正建議", "同一個錯字已經出現兩次以上，可以加進常見錯字表給 AI 參考",
+            "/typos#suggest", "看建議")
     if res["near"] or res["expired"]:
         add("打烊前", f"即期 {len(res['near'])} 批、過期 {len(res['expired'])} 批",
             "決定降價出清、送善緣或報廢；損失會記在報表", "/expiry", "處理即期")
@@ -102,27 +106,58 @@ def close_page(request: Request):
     day = db.today().isoformat()
     closed = (db.get_setting("last_closed_date") or "") >= day
     has_pos = db.q1("SELECT COUNT(*) n, SUM(qty) q FROM pos_lines WHERE date=?", (day,))
-    imports = db.q("SELECT * FROM pos_imports ORDER BY id DESC LIMIT 8")
+    last_run = db.q1("SELECT * FROM pos_import_runs WHERE day=? ORDER BY id DESC LIMIT 1", (day,))
+    if last_run:
+        last_run["files_detail"] = [dict(f, skipped=db.jload(f["skipped"], []))
+                                    for f in db.q("SELECT * FROM pos_imports WHERE run_id=?", (last_run["id"],))]
     ctx = Context()
     res = alerts.compute(ctx)
-    return render(request, "ops/close.html", day=day, closed=closed, has_pos=has_pos, imports=imports,
+    return render(request, "ops/close.html", day=day, closed=closed, has_pos=has_pos, last_run=last_run,
+                  cfg=store.get("pos_import"), folder=str(posimport.folder()),
                   pick=ops.pickups_for(day), near=res["near"], expired=res["expired"])
 
 
 @router.post("/close/upload")
 async def close_upload(request: Request, file: UploadFile = File(...)):
-    text = (await file.read()).decode("utf-8-sig", errors="replace")
-    try:
-        with db.tx() as c:
-            from .domain.loaders import import_pos
-            st = import_pos(c, "﻿" + text if not text.startswith("﻿") else text, file.filename)
-    except ValueError as e:
-        return back("/close", err=str(e))
-    msg = (f"匯入 {file.filename}：讀到 {st['rows']} 列，新增 {st['new']} 列"
-           + (f"，略過重複匯出的 {st['dup_rows']} 列（{'、'.join(st['dup_days'])}）" if st["dup_rows"] else "")
-           + (f"；已存在的 {st['kept'] - st['new']} 列不重複計算" if st["kept"] - st["new"] else "")
-           + f"；退貨 {st['returns']} 筆、大量採購 {st['bulk']} 筆")
-    return back("/close", msg=msg)
+    r = posimport.run("上傳", actor(), upload=(await file.read(), file.filename or "上傳.csv"))
+    return back(f"/close#pos", msg=f"匯入 {file.filename}：{r['status']}。{r['summary']}" if r["status"] != "失敗" else None,
+                err=f"匯入 {file.filename} 失敗：{r['summary']}" if r["status"] == "失敗" else None)
+
+
+@router.post("/pos/imports/run")
+def pos_import_run(request: Request, back_to: str = Form("/pos/imports")):
+    g = guard((OWNER, STAFF), back_to, "匯入 POS")
+    if g:
+        return g
+    r = posimport.run("手動", actor())
+    url = back_to if back_to.startswith("/close") else f"/pos/imports#run{r['id']}"
+    if r["status"] == "失敗":
+        return back(url, err=f"POS 匯入失敗：{r['summary']}")
+    return back(url, msg=f"POS 匯入{r['status']}：{r['summary']}")
+
+
+@router.get("/pos/imports", response_class=HTMLResponse)
+def pos_imports_page(request: Request):
+    cfg = store.get("pos_import")
+    src = posimport.folder()
+    waiting = sorted(p.name for p in src.iterdir() if p.is_file() and p.suffix.lower() == ".csv") if src.is_dir() else None
+    return render(request, "ops/pos_imports.html", runs=posimport.runs(), cfg=cfg, folder=str(src), waiting=waiting,
+                  today_rows=posimport.today_rows(), day=db.today().isoformat())
+
+
+@router.post("/pos/imports/settings")
+def pos_import_settings(request: Request, folder: str = Form(""), time: str = Form("21:00"), auto: str = Form("")):
+    g = guard((OWNER,), "/pos/imports#settings", "修改 POS 匯入設定")
+    if g:
+        return g
+    import re as _re
+    if not _re.fullmatch(r"\d{2}:\d{2}", time.strip()):
+        return back("/pos/imports#settings", err="時間請用 21:00 這種格式")
+    folder = folder.strip()
+    if folder and not Path(folder).expanduser().is_dir():
+        return back("/pos/imports#settings", err=f"找不到資料夾：{folder}")
+    store.put("pos_import", {"folder": folder, "time": time.strip(), "auto": auto == "on"}, actor())
+    return back("/pos/imports#settings", msg="已儲存 POS 匯入設定")
 
 
 @router.post("/close/simulate")
@@ -132,11 +167,18 @@ def close_simulate(request: Request):
 
 
 @router.post("/close/finish")
-def close_finish(request: Request):
+def close_finish(request: Request, ack: str = Form("")):
     day = db.today().isoformat()
     g = guard((OWNER, STAFF), "/close", "做打烊作業")
     if g:
         return g
+    last_run = db.q1("SELECT * FROM pos_import_runs WHERE day=? ORDER BY id DESC LIMIT 1", (day,))
+    if last_run and last_run["status"] != "成功" and ack != "1":
+        return back("/close#pos", err="今天最後一次 POS 匯入不是「成功」：請先看原因，確認沒問題後勾選「我已看過」再完成打烊")
+    if last_run and ack == "1":
+        with db.tx() as c:
+            c.execute("UPDATE pos_import_runs SET acknowledged_at=? WHERE id=?", (db.now_iso(), last_run["id"]))
+            ops.audit(c, actor(), "確認 POS 匯入結果後打烊", f"run{last_run['id']}", last_run["status"], last_run["summary"])
     before_fz = Context().freezer_now()
     try:
         res = ops.close_day(day, actor())
@@ -451,9 +493,75 @@ def po_page(request: Request, po_id: str, rem: str | None = None):
     gaps = purchasing.gaps_for_po(po_id) if po["status"] in ("在途", "部分到貨") else []
     remedy = purchasing.remedies(po_id, rem) if rem else None
     mail = db.q1("SELECT * FROM outbox WHERE id=?", (po["mail_id"],)) if po["mail_id"] else None
+    draft = purchasing.mail_draft(po_id) if po["status"] in ("草稿", "已核准") else None
+    reports = db.q("SELECT r.*, p.name FROM supplier_reports r LEFT JOIN products p ON p.id=r.product_id "
+                   "WHERE r.po_id=? ORDER BY r.id DESC", (po_id,))
+    for r in reports:
+        r["preview"] = purchasing.report_preview(r) if r["status"] == "待處理" and po["status"] in ("在途", "部分到貨") else []
+    reply_url = purchasing.reply_url(po_id) if po["status"] in ("在途", "部分到貨") else None
     return render(request, "ops/po.html", po=po, lines=lines, cap=cap, gaps=gaps, remedy=remedy, mail=mail,
                   changes=db.q("SELECT * FROM po_changes WHERE po_id=? ORDER BY id", (po_id,)),
-                  today_iso=db.today().isoformat(), reasons=purchasing.REASONS)
+                  today_iso=db.today().isoformat(), reasons=purchasing.REASONS, draft=draft, reports=reports,
+                  reply_url=reply_url, test_inbox=store.get("test_inbox"))
+
+
+@router.post("/po/{po_id}/mail")
+def po_mail(request: Request, po_id: str, subject: str = Form(...), body: str = Form(...), action: str = Form("save")):
+    g = guard((OWNER,), f"/po/{po_id}#mail", "編輯採購信")
+    if g:
+        return g
+    try:
+        if action == "reset":
+            with db.tx() as c:
+                c.execute("UPDATE purchase_orders SET mail_subject=NULL, mail_body=NULL WHERE id=?", (po_id,))
+            return back(f"/po/{po_id}#mail", msg="已改回系統產生的內容")
+        purchasing.save_mail_draft(po_id, subject, body, actor())
+    except OpsError as e:
+        return back(f"/po/{po_id}#mail", err=str(e))
+    return back(f"/po/{po_id}#mail", msg="已儲存信件草稿")
+
+
+@router.post("/po/{po_id}/report/{rid}")
+def po_report(request: Request, po_id: str, rid: int, decision: str = Form(...), reason: str = Form("供應商延誤")):
+    g = guard((OWNER,), f"/po/{po_id}#report", "處理供應商回報")
+    if g:
+        return g
+    try:
+        r = purchasing.decide_report(rid, decision == "adopt", reason, actor())
+    except OpsError as e:
+        return back(f"/po/{po_id}#report", err=str(e))
+    ctx = Context()
+    alerts.refresh_notifications(ctx)
+    if decision != "adopt":
+        return back(f"/po/{po_id}#report", msg="已標為不採納，交期不變")
+    if r["gaps"]:
+        g0 = r["gaps"][0]
+        return back(f"/po/{po_id}?rem={g0['pid']}", msg="已採納新交期；有缺口，請看三種處理方式")
+    return back(f"/po/{po_id}#report", msg="已採納新交期；重算後沒有缺口")
+
+
+@router.get("/s/{token}", response_class=HTMLResponse)
+def supplier_page(request: Request, token: str):
+    """供應商回報交期（不用登入；連結只對應這一張採購單，結案後失效）。"""
+    from .main import templates
+    po = purchasing.po_by_reply_token(token)
+    active = bool(po and po["status"] in ("在途", "部分到貨"))
+    lines = [l for l in purchasing.po_lines(po["id"]) if l["cases"] * l["case_qty"] - l["received_qty"] > 1e-9] if active else []
+    sent = db.q("SELECT * FROM supplier_reports WHERE po_id=? ORDER BY id DESC LIMIT 5", (po["id"],)) if active else []
+    return templates.TemplateResponse(request, "supplier_report.html", {
+        "po": po if active else None, "lines": lines, "sent": sent, "token": token,
+        "msg": request.query_params.get("msg"), "err": request.query_params.get("err"), "fmt_date": db.fmt_date})
+
+
+@router.post("/s/{token}")
+def supplier_submit(request: Request, token: str, product_id: str = Form(""), new_eta: str = Form(""),
+                    first_qty: str = Form(""), first_date: str = Form(""), note: str = Form("")):
+    try:
+        purchasing.supplier_report(token, product_id or None, new_eta,
+                                   float(first_qty) if first_qty.strip() else None, first_date or None, note)
+    except (OpsError, ValueError) as e:
+        return back(f"/s/{token}", err=str(e))
+    return back(f"/s/{token}", msg="已收到，謝謝！睦和會確認後再跟您聯絡。")
 
 
 @router.post("/po/{po_id}/line/{lid}")

@@ -25,6 +25,13 @@ DEFAULTS = {
     "whisper_model": os.environ.get("WHISPER_MODEL", "small"),
     "confirm_wait_hours": os.environ.get("CONFIRM_WAIT_HOURS", "2"),
     "scheduler": os.environ.get("SCHEDULER", "on"),  # 07:50 晨報排程 on | off
+    # LINE 與 Email（在「連線設定」頁填）
+    "line_channel_secret": os.environ.get("LINE_CHANNEL_SECRET", ""),
+    "line_access_token": os.environ.get("LINE_ACCESS_TOKEN", ""),
+    "public_base_url": os.environ.get("PUBLIC_BASE_URL", ""),
+    "dev_customer_switch": os.environ.get("DEV_CUSTOMER_SWITCH", "on"),  # 開發用：網址 ?c= 切換客戶身分
+    "gmail_user": os.environ.get("GMAIL_USER", ""),
+    "gmail_app_password": os.environ.get("GMAIL_APP_PASSWORD", ""),
 }
 
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")

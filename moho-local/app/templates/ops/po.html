@@ -10,7 +10,7 @@
 <div class="card">
   <h3>單頭</h3>
   <table class="kv"><tr><th>下單日</th><td>{{ po.order_date }}</td></tr><tr><th>聯絡人</th><td>{{ po.contact }}</td></tr>
-    <tr><th>信箱</th><td>{{ po.email }} <span class="muted small">（教學設定：實際寄到測試信箱）</span></td></tr>
+    <tr><th>信箱</th><td>{{ po.email }} <span class="muted small">（教學設定：實際寄到測試信箱 {{ test_inbox }}）</span></td></tr>
     <tr><th>希望到貨日</th><td>{% if po.status in ('草稿','已核准') %}<form method="post" action="/po/{{ po.id }}/eta-draft" class="row">
       <input type="date" name="eta" value="{{ po.eta }}"><button class="btn small">改</button></form>{% else %}{{ po.eta }}{% endif %}</td></tr></table>
 </div>
@@ -26,6 +26,7 @@
     <button class="btn primary">核准</button></form>
   {% else %}
   <form method="post" action="/po/{{ po.id }}/send"><button class="btn primary big">寄出採購信（附 Excel）</button></form>
+  <p class="small muted">寄出的是下面「信件草稿」的內容。</p>
   {% endif %}
   {% else %}
   <h3>寄送</h3>
@@ -35,6 +36,38 @@
   {% endif %}
 </div>
 </div>
+
+{% if draft %}
+<h2 id="mail">信件草稿 <small class="muted">寄出前可以修改；{{ '已修改過' if draft.edited else '系統產生' }}</small></h2>
+<form method="post" action="/po/{{ po.id }}/mail" class="card mailedit">
+  <label>主旨 <input name="subject" value="{{ draft.subject }}" style="width:100%"></label>
+  <label>內文 <textarea name="body" rows="10" style="width:100%">{{ draft.body }}</textarea></label>
+  <p class="small muted">附件：採購單 Excel。寄出時一定會附上供應商回報交期的連結（內文刪掉也會補回）：{{ draft.reply_url }}</p>
+  <div class="row"><button class="btn" name="action" value="save">儲存草稿</button>
+    {% if draft.edited %}<button class="btn small" name="action" value="reset">改回系統產生的內容</button>{% endif %}</div>
+</form>
+{% endif %}
+
+{% if reports or reply_url %}
+<h2 id="report">供應商回報 <small class="muted">供應商從採購信的連結回報交期；您預覽影響後才採納</small></h2>
+{% if reply_url %}<p class="small">這張單的回報連結：<code>{{ reply_url }}</code>{% if not mail %}（這張是教學資料帶入的單，沒有寄過信，可以把連結傳給供應商）{% endif %}</p>{% endif %}
+{% for r in reports %}
+<div class="card report" data-rid="{{ r.id }}">
+  <div class="row" style="justify-content:space-between"><b>{{ r.created_at[5:16] }} 回報：{{ r.name or '整張單' }} 改到 {{ fmt_date(r.new_eta) }}
+    {% if r.first_qty %}，可以先送 {{ r.first_qty|int }}（{{ fmt_date(r.first_date) }}）{% endif %}</b><span class="status">{{ r.status }}</span></div>
+  {% if r.note %}<p class="small">供應商說明：{{ r.note }}</p>{% endif %}
+  {% if r.preview %}
+  <table class="tbl small"><tr><th>品項</th><th>原到貨日</th><th>新到貨日</th><th>晚幾天</th><th>到貨前會缺</th></tr>
+    {% for x in r.preview %}<tr><td>{{ x.name }}</td><td>{{ fmt_date(x.old) }}</td><td>{{ fmt_date(x.new) }}</td><td class="n">{{ x.days }}</td>
+      <td class="n {{ 'tp-bad' if x.short_after > 0.05 else '' }}">{{ '%.1f'|format(x.short_after) }} {{ x.unit }}{% if x.short_before > 0.05 %}（原本就缺 {{ '%.1f'|format(x.short_before) }}）{% endif %}</td></tr>{% endfor %}</table>
+  <form method="post" action="/po/{{ po.id }}/report/{{ r.id }}" class="row" style="margin-top:6px">
+    原因 <select name="reason">{% for x in reasons %}<option>{{ x }}</option>{% endfor %}</select>
+    <button class="btn primary small" name="decision" value="adopt">採納（等於登錄改到貨日）</button>
+    <button class="btn small" name="decision" value="reject">不採納</button></form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
 
 <h2 id="receive">明細{% if po.status in ('在途','部分到貨') %}與到貨登記{% endif %}</h2>
 <form method="post" action="/po/{{ po.id }}/receive">

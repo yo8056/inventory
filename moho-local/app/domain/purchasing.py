@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import secrets
 from datetime import date, timedelta
 
 from .. import db, notify
@@ -104,6 +105,52 @@ def approve(po_id: str, actor: str = "何小姐", accept_over: bool = False) -> 
     return chk
 
 
+def reply_url(po_id: str) -> str:
+    """這張採購單專用的回報連結（規格書 21.3）：不用 LINE、不用登入，只看得到、只能回報這一張。"""
+    po = db.q1("SELECT reply_token FROM purchase_orders WHERE id=?", (po_id,))
+    tok = po["reply_token"] if po and po["reply_token"] else None
+    if not tok:
+        tok = secrets.token_urlsafe(16)
+        with db.tx() as c:
+            c.execute("UPDATE purchase_orders SET reply_token=? WHERE id=?", (tok, po_id))
+    base = (db.get_setting("public_base_url") or "").rstrip("/") or "http://127.0.0.1:8765"
+    return f"{base}/s/{tok}"
+
+
+def default_mail(po_id: str) -> tuple[str, str]:
+    """系統產生的採購信（主旨、內文）；何小姐可以在寄出前修改。"""
+    po = db.q1("SELECT * FROM purchase_orders WHERE id=?", (po_id,))
+    sup = db.q1("SELECT * FROM suppliers WHERE code=?", (po["supplier_code"],))
+    lines = po_lines(po_id)
+    total = sum(l["cases"] * l["case_qty"] * (l["unit_cost"] or 0) for l in lines)
+    body = (f"{sup['contact']} 您好：\n\n附件是睦和素食商行的採購單 {po_id}，共 {len(lines)} 項、合計 NT${total:,.0f}，"
+            f"希望 {po['eta']} 到貨。\n" + "\n".join(f"・{l['name']} {l['cases']:g} 箱（{l['cases'] * l['case_qty']:g}"
+                                                 f"{l['unit']}）" for l in lines) +
+            "\n\n如果交期有變動，請回信、來電，或用下面的連結回報，謝謝！\n睦和素食商行 何小姐")
+    return f"【睦和素食商行】採購單 {po_id}", body
+
+
+def mail_draft(po_id: str) -> dict:
+    po = db.q1("SELECT * FROM purchase_orders WHERE id=?", (po_id,))
+    subject, body = default_mail(po_id)
+    return {"subject": po["mail_subject"] or subject, "body": po["mail_body"] or body,
+            "edited": bool(po["mail_subject"] or po["mail_body"]), "reply_url": reply_url(po_id)}
+
+
+def save_mail_draft(po_id: str, subject: str, body: str, actor: str = "何小姐") -> None:
+    po = db.q1("SELECT status FROM purchase_orders WHERE id=?", (po_id,))
+    if po["status"] not in ("草稿", "已核准"):
+        raise OpsError("已寄出的採購信不能再改")
+    if not subject.strip() or not body.strip():
+        raise OpsError("主旨和內文都要填")
+    d_subject, d_body = default_mail(po_id)
+    with db.tx() as c:
+        c.execute("UPDATE purchase_orders SET mail_subject=?, mail_body=? WHERE id=?",
+                  (None if subject.strip() == d_subject else subject.strip(),
+                   None if body.strip() == d_body.strip() else body.strip(), po_id))
+        audit(c, actor, "編輯採購信", po_id, None, {"subject": subject.strip()})
+
+
 def send(po_id: str, actor: str = "何小姐") -> dict:
     """Only the approved version can be sent; key = PO + approved version, so a second click sends nothing."""
     po = db.q1("SELECT * FROM purchase_orders WHERE id=?", (po_id,))
@@ -115,11 +162,11 @@ def send(po_id: str, actor: str = "何小姐") -> dict:
     lines = po_lines(po_id)
     path, _ = excelout.purchase_order_xlsx(po, lines, sup)
     total = sum(l["cases"] * l["case_qty"] * (l["unit_cost"] or 0) for l in lines)
-    body = (f"{sup['contact']} 您好：\n\n附件是睦和素食商行的採購單 {po_id}，共 {len(lines)} 項、合計 NT${total:,.0f}，"
-            f"希望 {po['eta']} 到貨。\n" + "\n".join(f"・{l['name']} {l['cases']:g} 箱（{l['cases'] * l['case_qty']:g}"
-                                                 f"{l['unit']}）" for l in lines) +
-            "\n\n如果交期有變動，請回信或來電告知，謝謝！\n睦和素食商行 何小姐")
-    mid, sent = mailer.send_mail(f"po:{po_id}:v{po['approved_version']}", f"【睦和素食商行】採購單 {po_id}", body,
+    draft = mail_draft(po_id)
+    body = draft["body"]
+    if draft["reply_url"] not in body:  # 回報連結一定附上（何小姐改內文時刪掉也會補回）
+        body += f"\n\n交期有變動請按這裡回報（不用登入）：\n{draft['reply_url']}"
+    mid, sent = mailer.send_mail(f"po:{po_id}:v{po['approved_version']}", draft["subject"], body,
                                  [str(path)], intended_to=sup["email"])
     out = db.q1("SELECT status FROM outbox WHERE id=?", (mid,))
     if out["status"] == "寄送失敗":
@@ -129,6 +176,72 @@ def send(po_id: str, actor: str = "何小姐") -> dict:
                   (db.now_iso(), mid, po_id))
         audit(c, actor, "寄出採購單", po_id, "已核准", "在途")
     return {"sent": sent, "mail_id": mid, "total": total, "path": str(path)}
+
+
+# ---------------- supplier reports (21.3) ----------------
+
+def po_by_reply_token(token: str) -> dict | None:
+    if not token:
+        return None
+    return db.q1("SELECT o.*, s.name AS supplier, s.contact FROM purchase_orders o JOIN suppliers s "
+                 "ON s.code=o.supplier_code WHERE o.reply_token=?", (token,))
+
+
+def supplier_report(token: str, product_id: str | None, new_eta: str, first_qty: float | None,
+                    first_date: str | None, note: str) -> int:
+    po = po_by_reply_token(token)
+    if not po or po["status"] not in ("在途", "部分到貨"):
+        raise OpsError("這個連結已經失效（採購單已結案或取消）")
+    left = [l for l in po_lines(po["id"]) if l["cases"] * l["case_qty"] - l["received_qty"] > 1e-9]
+    if product_id and product_id not in {l["product_id"] for l in left}:
+        raise OpsError("這張單沒有這個還沒交的品項")
+    if not new_eta:
+        raise OpsError("請填新的到貨日")
+    if first_qty and not first_date:
+        raise OpsError("可以先送的話，請填先送的日期")
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO supplier_reports(po_id,product_id,new_eta,first_qty,first_date,note,status,created_at) "
+                        "VALUES (?,?,?,?,?,?,'待處理',?)", (po["id"], product_id or None, new_eta, first_qty or None,
+                                                         first_date or None, note.strip(), db.now_iso()))
+        rid = cur.lastrowid
+    what = next((l["name"] for l in left if l["product_id"] == product_id), "整張單")
+    notify.notify(f"supreport:{rid}", "供應商回報交期", "需處理", f"{po['supplier']} 回報 {po['id']} {what} 改到 {new_eta}",
+                  (f"可以先送 {first_qty:g}（{first_date}）。" if first_qty else "") + (note.strip() or "") +
+                  " 預覽影響後再決定要不要採納。", f"/po/{po['id']}#report")
+    return rid
+
+
+def report_preview(rep: dict) -> list[dict]:
+    """採納前預覽：每個受影響品項，原到貨日 → 新到貨日，以及新到貨日前會不會賣光（不改任何資料）。"""
+    ctx = Context()
+    new = D(rep["new_eta"])
+    out = []
+    for l in po_lines(rep["po_id"]):
+        left = l["cases"] * l["case_qty"] - l["received_qty"]
+        if left <= 1e-9 or (rep["product_id"] and l["product_id"] != rep["product_id"]):
+            continue
+        before = sum(r.short for r in ctx.sim(l["product_id"]).rows if r.day < max(D(l["eta"]), ctx.today))
+        after = sum(r.short for r in ctx.sim(l["product_id"], shift=(l["id"], new)).rows if r.day < max(new, ctx.today))
+        out.append({"name": l["name"], "pid": l["product_id"], "old": l["eta"], "new": rep["new_eta"],
+                    "days": (new - D(l["eta"])).days, "short_before": before, "short_after": after,
+                    "unit": l["unit"]})
+    return out
+
+
+def decide_report(rid: int, adopt: bool, reason: str = "供應商延誤", actor: str = "何小姐") -> dict:
+    rep = db.q1("SELECT * FROM supplier_reports WHERE id=?", (rid,))
+    if not rep or rep["status"] != "待處理":
+        raise OpsError("這筆回報已經處理過了")
+    r = {"gaps": []}
+    if adopt:
+        r = change_eta(rep["po_id"], rep["new_eta"], reason, rep["product_id"], rep["first_qty"], rep["first_date"], actor)
+    with db.tx() as c:
+        c.execute("UPDATE supplier_reports SET status=?, decided_at=?, decided_by=?, reason=? WHERE id=?",
+                  ("已採納" if adopt else "不採納", db.now_iso(), actor, reason if adopt else None, rid))
+        audit(c, actor, "採納供應商回報" if adopt else "不採納供應商回報", rep["po_id"], None,
+              {"report": rid, "new_eta": rep["new_eta"], "reason": reason})
+    notify.resolve(f"supreport:{rid}")
+    return r
 
 
 # ---------------- in transit & delays (12.3) ----------------

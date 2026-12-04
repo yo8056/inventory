@@ -16,6 +16,8 @@ DEFAULTS: dict[str, dict] = {
     "morning": {"label": "晨報", "value": {"time": "07:50", "email_to": ["何小姐", "何太太"],
                                            "line_to": ["何太太", "何小姐"], "line_optional": []},
                 "help": "兩位都收 Email＋LINE，內容一致；教學設定：Email 實際改寄測試信箱"},
+    "pos_import": {"label": "POS 匯入", "value": {"folder": "", "time": "21:00", "auto": True},
+                   "help": "POS 每天匯出的 CSV 放進這個資料夾；每天這個時間自動匯入（folder 空白＝系統資料夾 var/pos_inbox）"},
     "test_inbox": {"label": "教學測試信箱", "value": "test-inbox@example.com", "help": "所有信件一律改寄到這裡"},
     "groups": {"label": "商品群組", "value": {"素三牲": ["豆包雞", "豆包魚", "豆包肉"]}, "help": "[03:03]"},
     "forecast_model": {"label": "預估模型（依品類）", "value": {}, "help": "預設規則版；改用星期係數版需連續 4 週誤差較低"},

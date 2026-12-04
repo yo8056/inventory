@@ -44,7 +44,8 @@
   <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議（叫貨）</a>
   <div class="navgroup"><span class="ng-time">打烊</span>關店前做完</div>
   <a href="/expiry" class="{{ 'on' if nav == 'expiry' }}">效期與即期</a>
-  <a href="/close" class="{{ 'on' if nav == 'close' }}">打烊作業</a>
+  <a href="/close" class="{{ 'on' if nav == 'close' and request.url.path != '/pos/imports' }}">打烊作業</a>
+  <a href="/pos/imports" class="{{ 'on' if request.url.path == '/pos/imports' }}">POS 匯入紀錄</a>
   <div class="navgroup"><span class="ng-time ng-any">隨時查</span>庫存與報表</div>
   <a href="/inventory" class="{{ 'on' if nav == 'inventory' }}">每日庫存</a>
   <a href="/future" class="{{ 'on' if nav == 'future' }}">未來庫存表</a>
@@ -52,8 +53,10 @@
   <a href="/forecast" class="{{ 'on' if nav == 'forecast' }}">需求預估</a>
   <a href="/consign" class="{{ 'on' if nav == 'consign' }}">寄售糕粿（拜拜日）</a>
   <div class="navgroup"><span class="ng-time ng-any">資料與設定</span>不常動</div>
-  <a href="/customers" class="{{ 'on' if nav == 'customers' }}">客戶與常見錯字</a>
+  <a href="/customers" class="{{ 'on' if nav == 'customers' }}">客戶與 LINE 好友</a>
   <a href="/items" class="{{ 'on' if nav == 'items' }}">品項主檔</a>
+  <a href="/typos" class="{{ 'on' if nav == 'typos' }}">常見錯字</a>
+  <a href="/connect" class="{{ 'on' if nav == 'connect' }}">連線設定（LINE・Email）</a>
   <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
   <a href="/rules" class="{{ 'on' if nav == 'rules' }}">規則說明</a>
   <div class="navgroup"><span class="ng-time ng-any">示範與驗收</span></div>

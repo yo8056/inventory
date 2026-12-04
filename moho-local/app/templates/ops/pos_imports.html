@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}POS 匯入紀錄{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>POS 匯入紀錄</h1>
+  <span class="muted">每天下班把 POS 的 CSV 放進資料夾，系統讀進來；每一次讀了哪些檔、成功與否、失敗原因都在這裡</span></div>
+
+<div class="grid2">
+<div class="card">
+  <h3>今天（{{ fmt_date(day) }}）</h3>
+  {% if today_rows %}<p class="tp-ok"><b>✓ 已有今天的銷售 {{ today_rows }} 列</b></p>
+  {% else %}<p class="tp-bad"><b>✗ 還沒有今天的銷售資料</b></p>{% endif %}
+  <p class="small">資料夾：<code>{{ folder }}</code><br>
+    {% if waiting is none %}<span class="tp-bad">找不到這個資料夾</span>
+    {% elif waiting %}等著匯入：{{ waiting|join('、') }}{% else %}<span class="muted">資料夾裡沒有新的檔案</span>{% endif %}</p>
+  <form method="post" action="/pos/imports/run"><button class="btn primary">立即匯入</button></form>
+  <p class="small muted">{% if cfg.auto %}每天 {{ cfg.time }} 自動匯入一次{% else %}自動匯入已關閉{% endif %}。
+    讀完的檔移到資料夾裡的「已匯入」，讀不了的移到「失敗」；修好後放回資料夾，下次會再讀。同一個檔放兩次不會重複計算。</p>
+</div>
+<form method="post" action="/pos/imports/settings" class="card" id="settings">
+  <h3>匯入設定</h3>
+  <label>匯入資料夾 <input name="folder" value="{{ cfg.folder }}" placeholder="空白＝{{ folder }}" style="width:100%"></label>
+  <p class="small muted">POS 匯出的 CSV 要放進這個資料夾。系統和 POS 不在同一台電腦時，可以用 Google 雲端硬碟等同步資料夾。</p>
+  <label>每天自動匯入的時間 <input name="time" value="{{ cfg.time }}" class="num" style="width:80px"></label>
+  <label><input type="checkbox" name="auto" {{ 'checked' if cfg.auto }}> 自動匯入</label>
+  <div><button class="btn">儲存</button></div>
+</form>
+</div>
+
+<h2>匯入紀錄</h2>
+{% for r in runs %}
+<div class="card posrun" id="run{{ r.id }}" data-status="{{ r.status }}">
+  <div class="row" style="justify-content:space-between">
+    <b>{{ fmt_ts(r.started_at) }}・{{ r.trigger }}{% if r.actor and r.actor != '系統' %}（{{ r.actor }}）{% endif %}</b>
+    <span class="status {{ 'tp-ok' if r.status == '成功' else 'tp-bad' }}">{{ r.status }}</span></div>
+  <p class="small">{{ r.summary }}{% if r.acknowledged_at %}　<span class="muted">（{{ r.acknowledged_at[11:16] }} 何小姐看過後打烊）</span>{% endif %}</p>
+  {% if r.files_detail %}
+  <table class="tbl small">
+    <tr><th>檔案</th><th>結果</th><th class="n">讀到</th><th class="n">新增</th><th class="n">略過重複匯出</th><th>資料期間</th><th>原因與問題</th></tr>
+    {% for f in r.files_detail %}
+    <tr><td>{{ f.filename }}{% if f.encoding %} <span class="muted">{{ f.encoding }}</span>{% endif %}</td>
+      <td class="{{ 'tp-ok' if f.status == '成功' else 'tp-bad' }}">{{ f.status }}</td>
+      <td class="n">{{ f.rows }}</td><td class="n">{{ f.kept }}</td><td class="n">{{ f.dup_rows }}</td>
+      <td>{% if f.date_from %}{{ fmt_date(f.date_from) }}{% if f.date_to != f.date_from %}～{{ fmt_date(f.date_to) }}{% endif %}{% endif %}</td>
+      <td>{% if f.error %}{{ f.error }}{% endif %}
+        {% if f.skipped %}<details><summary>{{ f.skipped|length }} 列沒匯入</summary><ul>
+          {% for x in f.skipped[:50] %}<li>第 {{ x.line }} 列：{{ x.reason }}</li>{% endfor %}
+          {% if f.skipped|length > 50 %}<li>…還有 {{ f.skipped|length - 50 }} 列</li>{% endif %}</ul></details>{% endif %}
+        {% if f.warnings %}<details><summary>{{ f.warnings|length }} 個提醒</summary><ul>
+          {% for x in f.warnings[:20] %}<li>{% if x.line %}第 {{ x.line }} 列：{% endif %}{{ x.reason }}</li>{% endfor %}</ul></details>{% endif %}
+      </td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% else %}<p class="muted">還沒有匯入紀錄。</p>{% endfor %}
+<p class="small"><a href="/pos">大量採購的排除與 POS 明細 →</a></p>
+{% endblock %}

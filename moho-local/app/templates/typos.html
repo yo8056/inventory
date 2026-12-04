@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}常見錯字{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>常見錯字</h1>
+  <span class="muted">所有客戶共用一份，給 AI 參考；不記是哪位客戶寫的</span></div>
+<h2 id="suggest">錯字修正建議 <small class="muted">客戶送出的草稿裡被更正過的寫法，累積次數</small></h2>
+<p class="hint">AI 更正過、或客戶自己選過的寫法都會累積在這裡（不記是哪位客戶）。次數多的值得加進下面的常見錯字表；有歧義的不能加入。</p>
+<div class="card suggest">
+  {% for t in suggestions %}
+  <div class="row term sug" data-written="{{ t.written }}" style="justify-content:space-between">
+    <div><b>「{{ t.written }}」→ {{ t.product_name }}</b> <span class="muted small">{{ t.count }} 次・最近 {{ fmt_date(t.last_seen[:10]) }}・原文「{{ t.example }}」</span>
+      {% if t.blocked %}<div class="small disabled-why">⚠ {{ t.blocked }}</div>{% endif %}</div>
+    <div class="row">
+      <form method="post" action="/typos/suggestion" class="inline"><input type="hidden" name="written" value="{{ t.written }}">
+        <input type="hidden" name="product_name" value="{{ t.product_name }}">
+        <button class="btn small primary" name="action" value="add" {{ 'disabled' if t.blocked }}>加入錯字表</button>
+        <button class="btn small" name="action" value="ignore">忽略</button></form>
+    </div>
+  </div>
+  {% else %}<p class="muted">目前沒有新的修正建議</p>{% endfor %}
+</div>
+
+<h2 id="typos">常見錯字 <small class="muted">所有客戶共用，給 AI 參考</small></h2>
+<p class="hint">客戶寫什麼都由 AI 對回目前的品項：明顯打錯直接更正，有歧義就問客戶。這張表只是提示 AI 常見的錯字，表上沒有的 AI 也會自己判斷。
+  <b>可能指兩個以上品項的寫法不能放</b>，例如「香菇」也可能是香菇丸或香菇素蠔油，存的時候系統會擋下來。</p>
+<div class="card typos">
+  {% for t in hints %}
+  <div class="row term" data-written="{{ t.written }}">
+    <form method="post" action="/terms/save" class="row">
+      <input type="hidden" name="old_written" value="{{ t.written }}">
+      <input name="written" value="{{ t.written }}" style="width:110px"> →
+      <select name="product_name">{% for n in names %}<option {{ 'selected' if n == t.product_name }}>{{ n }}</option>{% endfor %}</select>
+      <button class="btn small">改</button></form>
+    <form method="post" action="/terms/delete" class="inline" onsubmit="return confirm('刪除這個錯字？')">
+      <input type="hidden" name="written" value="{{ t.written }}">
+      <button class="btn small danger" title="刪除">刪除</button></form>
+  </div>
+  {% else %}<p class="muted">還沒有常見錯字</p>{% endfor %}
+  <form method="post" action="/terms/save" class="row term-add" style="margin-top:8px">
+    <input name="written" placeholder="客戶常打的錯字" style="width:110px" required> →
+    <select name="product_name">{% for n in names %}<option>{{ n }}</option>{% endfor %}</select>
+    <button class="btn small primary">新增</button></form>
+</div>
+{% endblock %}

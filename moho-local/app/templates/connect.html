@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}連線設定{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>連線設定 <small class="muted">LINE 官方帳號與 Email</small></h1></div>
+
+<h2 id="line">LINE 官方帳號 <span class="tag {{ 'green' if live else '' }}">{{ '已連線設定' if live else '未設定：只用本機模擬器' }}</span></h2>
+<div class="grid2">
+<form method="post" action="/connect/line" class="card">
+  <p class="small">金鑰在 <b>LINE Developers</b> → 您的 Provider → Messaging API channel：
+    「Basic settings」的 <b>Channel secret</b>，「Messaging API」最下面的 <b>Channel access token (long-lived)</b>。
+    已存的金鑰不會再顯示，留空表示不修改。</p>
+  <label>Channel secret <span class="muted small">{{ line_secret }}</span>
+    <input name="secret" type="password" autocomplete="off" placeholder="留空＝不修改" style="width:100%"></label>
+  <label>Channel access token <span class="muted small">{{ line_token }}</span>
+    <input name="token" type="password" autocomplete="off" placeholder="留空＝不修改" style="width:100%"></label>
+  <label>系統的公開網址（https）<input name="base" value="{{ line.base }}" placeholder="https://xxxx.ngrok-free.app" style="width:100%"></label>
+  <p class="small muted">LINE 只能連到網際網路上的 https 網址。本機測試可以用 ngrok 或 cloudflared 把 127.0.0.1:8765 開成 https。
+    草稿卡片的「查看／修改草稿」、客戶指令的連結、採購信的回報連結都用這個網址。</p>
+  <label><input type="checkbox" name="dev_switch" value="on" {{ 'checked' if dev_switch == 'on' }}>
+    開發模式：允許用網址 <code>?c=客戶代號</code> 切換客戶身分（正式使用前請關掉，客戶只能用 LINE 傳來的專屬連結）</label>
+  <div class="row" style="margin-top:8px"><button class="btn primary">儲存</button></div>
+</form>
+<div class="card">
+  <h3>接上官方帳號的步驟</h3>
+  <ol class="small">
+    <li>左邊填好兩個金鑰和公開網址，按儲存，再按「檢查連線」。</li>
+    <li>LINE Developers →「Messaging API」：<b>Webhook URL</b> 填
+      {% if webhook %}<code>{{ webhook }}</code>{% else %}<span class="muted">（先填公開網址）</span>{% endif %}，按 Verify，打開 <b>Use webhook</b>。</li>
+    <li>LINE 官方帳號管理後台 → 回應設定：關掉「自動回應訊息」和「加入好友的歡迎訊息」（改由系統回覆）。</li>
+    <li>圖文選單（官方帳號管理後台設定）：三個區塊都選「文字」，分別送出 <b>我的訂單</b>、<b>下單表單</b>、<b>跟上次一樣</b>；系統收到會回傳客戶專屬連結。</li>
+    <li>客戶加好友後會先當零售客人，並通知您；到 <a href="/customers#line">客戶與 LINE 好友</a> 選是哪位批發客戶。</li>
+    <li>何太太、何小姐要收晨報：在 <a href="/morning">晨報</a> 頁看綁定碼，用自己的 LINE 傳給官方帳號。</li>
+  </ol>
+  <form method="post" action="/connect/line/check" class="row"><button class="btn" {{ 'disabled' if not live }}>檢查連線</button>
+    <span class="small muted">目前 LINE 好友 {{ friends }} 位</span></form>
+  {% if live %}<form method="post" action="/connect/line/clear" onsubmit="return confirm('清除 LINE 金鑰？之後只用本機模擬器。')" style="margin-top:6px">
+    <button class="btn small danger">清除金鑰</button></form>{% endif %}
+  <p class="small muted">費用：回覆客戶剛傳的訊息不計費；AI 整理完傳草稿、核准通知等「主動推播」會用掉官方帳號每月的免費則數，超過要升級方案。</p>
+</div>
+</div>
+
+<h2 id="mail">Email（經 Gmail 寄出）<span class="tag">目前：{{ mail.way }}</span></h2>
+<div class="grid2">
+<form method="post" action="/connect/mail" class="card">
+  <label>Gmail 帳號 <input name="gmail" value="{{ mail.gmail }}" placeholder="moho.shop@gmail.com" style="width:100%"></label>
+  <label>應用程式密碼 <span class="muted small">{{ '已設定' if mail.has_password else '尚未設定' }}</span>
+    <input name="password" type="password" autocomplete="off" placeholder="16 個字母，留空＝不修改" style="width:100%"></label>
+  <p class="small muted">不是 Gmail 的登入密碼。Google 帳戶要先開啟兩步驟驗證，再到「Google 帳戶 → 安全性 → 應用程式密碼」產生一組。</p>
+  <label>教學測試信箱 <input name="test_inbox" value="{{ mail.test_inbox }}" style="width:100%"></label>
+  <p class="small muted">教學設定：所有信（採購信、晨報）一律改寄到這個信箱，信裡註明原本的收件人。</p>
+  <div class="row"><button class="btn primary">儲存</button></div>
+</form>
+<div class="card">
+  <h3>寄信流程</h3>
+  <ol class="small">
+    <li>採購單核准後，在採購單頁的「信件草稿」修改主旨與內文（可不改）。</li>
+    <li>按「寄出採購信」：系統經 Gmail 寄出，附採購單 Excel 與供應商回報交期的連結。</li>
+    <li>寄出的信會留在 Gmail 的「寄件備份」；供應商直接回信會回到這個 Gmail。</li>
+  </ol>
+  <form method="post" action="/connect/mail/test"><button class="btn">寄一封測試信到測試信箱</button></form>
+  {% if mail.has_password %}<form method="post" action="/connect/mail/clear" onsubmit="return confirm('清除應用程式密碼？')" style="margin-top:6px">
+    <button class="btn small danger">清除應用程式密碼</button></form>{% endif %}
+</div>
+</div>
+{% endblock %}

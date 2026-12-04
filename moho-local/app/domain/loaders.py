@@ -52,10 +52,22 @@ def norm_date(raw: str, ref: str | None = None) -> str | None:
 
 # ---------------- POS ----------------
 
-def parse_pos(text: str) -> tuple[list[dict], dict]:
-    """Return (rows to keep, stats). Detects whole-day re-exports."""
+def _num(v: str, col: str) -> float:
+    try:
+        return float((v or "0").replace(",", "").strip() or 0)
+    except ValueError:
+        raise ValueError(f"{col}不是數字：「{v}」") from None
+
+
+def parse_pos(text: str, products: set[str] | None = None) -> tuple[list[dict], dict]:
+    """Return (rows to keep, stats). Detects whole-day re-exports. Rows that cannot be read are skipped and
+    listed in stats['skipped'] with the reason; the rest of the file still imports."""
     reader = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
+    if not reader:
+        raise ValueError("檔案是空的")
     header, data = reader[0], [r for r in reader[1:] if r and any(x.strip() for x in r)]
+    skipped: list[dict] = []
+    warnings: list[dict] = []
     idx = {h.strip(): i for i, h in enumerate(header)}
     need = ["交易日期", "交易時間", "單號", "商品代碼", "品名", "數量", "單價", "金額"]
     missing = [h for h in need if h not in idx]
@@ -72,20 +84,38 @@ def parse_pos(text: str) -> tuple[list[dict], dict]:
             dup_rows += half
             rows = rows[:half]
         for n, r in rows:
-            note = r[idx["備註"]].strip() if "備註" in idx and idx["備註"] < len(r) else ""
-            keep.append({"line_no": n, "date": day, "time": r[idx["交易時間"]].strip(), "receipt": r[idx["單號"]].strip(),
-                         "product_id": r[idx["商品代碼"]].strip(), "name": r[idx["品名"]].strip(),
-                         "qty": float(r[idx["數量"]]), "price": float(r[idx["單價"]] or 0),
-                         "amount": float(r[idx["金額"]] or 0), "note": note})
+            try:
+                if len(r) < len(header) - 1:
+                    raise ValueError(f"欄位數不對（{len(r)} 欄，應有 {len(header)} 欄）")
+                iso = norm_date(day)
+                if not iso:
+                    raise ValueError(f"交易日期看不懂：「{day}」")
+                pid = r[idx["商品代碼"]].strip()
+                if not pid:
+                    raise ValueError("沒有商品代碼")
+                if products is not None and pid not in products:
+                    raise ValueError(f"品項主檔沒有商品代碼「{pid}」（{r[idx['品名']].strip()}）")
+                note = r[idx["備註"]].strip() if "備註" in idx and idx["備註"] < len(r) else ""
+                qty, price, amount = (_num(r[idx[k]], k) for k in ("數量", "單價", "金額"))
+            except ValueError as e:
+                skipped.append({"line": n, "reason": str(e), "raw": ",".join(r)[:120]})
+                continue
+            if abs(qty * price - amount) > 0.5:
+                warnings.append({"line": n, "reason": f"金額 {amount:g} 不等於 數量 {qty:g} × 單價 {price:g}（照樣匯入）"})
+            keep.append({"line_no": n, "date": iso, "time": r[idx["交易時間"]].strip(), "receipt": r[idx["單號"]].strip(),
+                         "product_id": pid, "name": r[idx["品名"]].strip(),
+                         "qty": qty, "price": price, "amount": amount, "note": note})
+    days = sorted({k["date"] for k in keep})
     stats = {"rows": len(data), "kept": len(keep), "dup_rows": dup_rows, "dup_days": dup_days,
+             "skipped": skipped, "warnings": warnings,
              "returns": sum(1 for k in keep if k["qty"] < 0), "bulk": sum(1 for k in keep if "大量" in k["note"]),
-             "date_from": min(by_day) if by_day else None, "date_to": max(by_day) if by_day else None}
+             "date_from": days[0] if days else None, "date_to": days[-1] if days else None}
     return keep, stats
 
 
-def import_pos(c, text: str, filename: str) -> dict:
+def import_pos(c, text: str, filename: str, products: set[str] | None = None) -> dict:
     sha = hashlib.sha256(text.encode()).hexdigest()[:16]
-    keep, st = parse_pos(text)
+    keep, st = parse_pos(text, products)
     cur = c.execute("INSERT INTO pos_imports(filename,sha,imported_at,rows,kept,dup_rows,date_from,date_to,note) "
                     "VALUES (?,?,?,?,?,?,?,?,?)", (filename, sha, db.now_iso(), st["rows"], st["kept"], st["dup_rows"],
                                                   st["date_from"], st["date_to"], db.jdump(st["dup_days"])))

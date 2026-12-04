@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
 
 from .. import db
 
@@ -44,3 +45,17 @@ def use_once(token: str) -> bool:
             return False
         c.execute("INSERT INTO used_tokens(token,used_at) VALUES (?,?)", (token, db.now_iso()))
         return True
+
+
+# ---------- 客戶專屬連結（「我的訂單」「下單表單」）----------
+
+def customer_token(customer_id: str, days: int = 7) -> str:
+    """只有這位客戶能用的連結；LINE 卡片與指令回覆都用這個，別人改網址看不到。"""
+    return sign({"a": "cust", "c": customer_id, "exp": int(time.time()) + days * 86400})
+
+
+def customer_from(token: str | None) -> str | None:
+    p = verify(token) if token else None
+    if p and p.get("a") == "cust" and p.get("exp", 0) > time.time():
+        return p["c"]
+    return None
