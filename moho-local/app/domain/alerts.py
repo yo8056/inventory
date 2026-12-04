@@ -214,11 +214,13 @@ def run_morning(trigger: str = "排程", reason: str = "", force_resend: bool = 
     path, fid = excelout.alerts_xlsx(res["alerts"], today)
     sug_path, _ = excelout.replenishment_xlsx(suggestions(ctx), today)
     key = f"moho:{today}:晨報" + (f":補寄:{db.now_iso()}" if force_resend else "")
-    mid, sent = mailer.send_mail(key, f"【睦和素食商行】{today.month}/{today.day} 晨報", body, [str(path), str(sug_path)],
-                                 reason=reason or trigger)
-    pushes = []
     mt = store.get("morning")
-    for who in mt.get("line_to", []) + mt.get("line_optional", []):
+    # 何太太、何小姐兩位都收 Email＋LINE，資訊一致
+    mail_to = [w for w in mt.get("email_to", []) if "@" not in w] or ["何小姐", "何太太"]
+    mid, sent = mailer.send_mail(key, f"【睦和素食商行】{today.month}/{today.day} 晨報", body, [str(path), str(sug_path)],
+                                 intended_to="、".join(mail_to), reason=reason or trigger)
+    pushes = []
+    for who in dict.fromkeys(mt.get("line_to", []) + mt.get("line_optional", [])):
         pid, _ = mailer.push_line(key + f":line:{who}", who, line)
         pushes.append(pid)
     with db.tx() as c:

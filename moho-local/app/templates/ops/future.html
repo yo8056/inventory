@@ -10,15 +10,15 @@
 <div style="overflow-x:auto">
 <table class="tbl grid-future">
   <tr><th class="name">品項</th>{% for d in dates %}<th class="n">{{ d.month }}/{{ d.day }}{% if loop.index0 >= 14 %}<br><small>參考</small>{% endif %}</th>{% endfor %}</tr>
-  <tr><td class="name"><b>冷凍庫（尖峰／打烊）</b></td>{% for r in fz %}<td class="n {{ 'cell-out' if r.peak > cfg.capacity else 'cell-low' if r.peak > cfg.warn }}"><b>{{ r.peak }}</b>／{{ r.close }}</td>{% endfor %}</tr>
+  <tr><td class="name"><b>冷凍庫（尖峰／打烊，箱）</b></td>{% for r in fz %}<td class="n {{ 'cell-out' if r.peak > cfg.capacity else 'cell-low' if r.peak > cfg.warn }}"><b>{{ r.peak }}</b>／{{ r.close }}</td>{% endfor %}</tr>
   {% set ns = namespace(cat='') %}
   {% for row in rows %}
     {% if row.p.storage ~ row.p.category != ns.cat %}{% set ns.cat = row.p.storage ~ row.p.category %}
     <tr><td class="name muted small" colspan="{{ dates|length + 1 }}">{{ row.p.storage }}・{{ row.p.category }}</td></tr>{% endif %}
-  <tr><td class="name"><a href="/inventory/{{ row.p.id }}">{{ row.p.name }}</a> <small class="muted">{{ row.p.id }}</small></td>
+  <tr><td class="name"><a href="/inventory/{{ row.p.id }}">{{ row.p.name }}</a> <small class="muted">{{ row.p.id }}・單位：{{ row.p.unit }}</small></td>
     {% for c in row.cells %}<td class="n {{ 'cell-out' if c.out else 'cell-low' if c.low }} {{ 'cell-ref' if loop.index0 >= 14 }}"
-        title="期初 {{ '%.1f'|format(c.r.open) }}｜到貨 {{ c.r.arrive|round(1) }}｜零售 {{ '%.2f'|format(c.r.retail) }}（×{{ c.r.coef }}）｜批發 {{ c.r.wholesale|round(1) }}｜安全量 {{ '%.1f'|format(c.r.safety) }}">
-      <a href="/inventory/{{ row.p.id }}?day={{ c.d }}" style="color:inherit;text-decoration:none">{{ '%.1f'|format(c.v) }}</a>{% if c.r.near_expiry %}<span class="mark" title="有即期">●</span>{% endif %}</td>{% endfor %}</tr>
+        title="期初 {{ c.r.open|qty(row.p.unit) }}｜到貨 {{ c.r.arrive|qty(row.p.unit) }}｜零售 {{ c.r.retail|rate(row.p.unit) }}（×{{ c.r.coef }}）｜批發 {{ c.r.wholesale|qty(row.p.unit) }}｜安全量 {{ c.r.safety|qty(row.p.unit) }}">
+      <a href="/inventory/{{ row.p.id }}?day={{ c.d }}" style="color:inherit;text-decoration:none">{{ c.v|qround }}</a>{% if c.r.near_expiry %}<span class="mark" title="有即期">●</span>{% endif %}</td>{% endfor %}</tr>
   {% endfor %}
 </table></div>
 {% endblock %}

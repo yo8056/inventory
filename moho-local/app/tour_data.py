@@ -105,6 +105,7 @@ def say(sel=None, has=None, **k):
 
 SEND = "#sendform button.primary"
 PROCESS = 'form[action="/sim/process"] button'
+ROW = "#rows .orow:last-child"  # 手機表單最下面那一列
 
 
 def chat(text):
@@ -116,8 +117,75 @@ def chat(text):
 SCENARIOS: list[dict] = []
 
 
-def scenario(sid, title, story, steps):
-    SCENARIOS.append({"id": sid, "title": title, "story": story, "steps": steps})
+def scenario(sid, title, story, steps, main=False):
+    SCENARIOS.append({"id": sid, "title": title, "story": story, "steps": steps, "main": main})
+
+
+# ---------------------------------------------------------------- 10 分鐘主線（12/21 現場 DEMO 用）
+# 只挑最能回答「我媽不在，我就不知道該叫什麼」[15:19] 的五段：開店前 → 接單 → 叫貨 → 冷凍庫 → 打烊。
+# 細節（錯字、語音、改期、延誤、糕粿、權限…）留在下面 9 個情境，評審問到再播。
+
+scenario("main10", "10 分鐘主線：何太太不在的一天",
+         "何太太去喝喜酒，何小姐第一次一個人顧店。從開店前看晨報、接 LINE 訂單、每週叫貨、冷凍庫快滿，一路做到打烊。", [
+    # ① 開店前
+    go("/today", f="① 開店前：打開系統，今天要做的事已經照時間排好", r=["R54", "R01"], n="先看晨報"),
+    see(".todo li", "看晨報", f="何小姐不用記，系統替她記住今天要做什麼", r=["R54"], n="點「看晨報」"),
+    click(".todo a", "看晨報", f="打開今天的晨報", r=["R46"], n="晨報直接講重點"),
+    see(".card pre", "缺貨風險", f="一封信看完：叫貨也來不及的品項、快即期、逾期延誤、冷凍庫一週", r=["R46", "R47", "R37"],
+        n="幫何太太綁定 LINE"),
+    fill('form[action="/bind"] input[name=code]', None, frm='tr:has(form[action="/bind"]) td b',
+         f="何太太不常開信箱：輸入綁定碼，讓她的 LINE 也收得到", r=["R48"], n="完成綁定"),
+    click('form[action="/bind"] button', f="完成綁定", r=["R48"], n="寄出晨報（平常 07:50 自動寄）"),
+    click('form[action="/morning/run"] button.primary', f="寄出晨報：何太太、何小姐都收 Email＋LINE，資訊一致", r=["R46", "R48"],
+          n="看寄送紀錄"),
+    see("table.tbl", "何太太", f="寄送紀錄：兩位的 Email 與 LINE 都有", r=["R46", "R48"], n="② 接著 LINE 訂單進來了"),
+    # ② 接單
+    go("/sim?c=K04", f="② 白天接單：綠野素食便當在 LINE 下單（客戶照原本的習慣傳訊息）", r=["R06"], n="傳一則沒寫哪一家的訂單"),
+    *[dict(s, f="訂單沒寫哪一家，也沒寫完整", r=["R07", "R10"], n="過一陣子又補一句") for s in
+      chat("這週 貢丸10 香菇丸10 高麗菜水餃3包，六送")],
+    *[dict(s, f="分兩則傳的補單", r=["R08"], n="請 AI 整理") for s in chat("啊還有起司丸五包")],
+    click(PROCESS, nav=False, f="AI 把兩則訊息整理成一張草稿", r=["R07", "R08"], n="草稿傳回給客戶確認"),
+    see("#chat .card-msg", ["起司丸", "要哪一家"], wait=8000,
+        f="貢丸依綠野慣用的太平洋配；太平洋沒做起司丸，不亂配，直接問客戶", r=["R10", "R11", "R04"], n="客戶點楓雅"),
+    click("#chat button.pb", "楓雅", nav=False, f="客戶在 LINE 上選供應商", r=["R11"], n="客戶送出"),
+    click("#chat button.pb.main", "送出訂單", nav=False, wait=6000, f="客戶送出訂單", r=["R14"], n="換何小姐確認"),
+    go("/drafts", f="何小姐的訂單草稿：客戶送出的排最前面", r=["R14"], n="打開綠野的草稿"),
+    click("table.tbl tr.rowlink, table.tbl a", "綠野", wait=8000, f="打開綠野的草稿", r=["R14"], n="核准"),
+    click('form[action$="/approve"] button', f="何小姐看過才成立：系統不會自己成立訂單", r=["R14"], n="看結果卡"),
+    see(".actioncard", "成立", f="訂單成立，需求與冷凍庫跟著重算", r=["R14", "R22", "R54"], n="③ 接著每週叫貨"),
+    # ③ 叫貨
+    go("/replenish", f="③ 叫貨：每家供應商一張補貨建議", r=["R04", "R05", "R01"], n="看中秋旺季的素烤肉串"),
+    see("table.tbl tr", "素烤肉串", f="素烤肉串（楓雅）：中秋旺季，今天是最晚下單日", r=["R27", "R33"], n="展開算式"),
+    click("tr:has(a[href='/inventory/A10']) details summary", nav=False, f="展開「為什麼叫這個數量」", r=["R44"],
+          n="看用了哪個倍數"),
+    see("tr:has(a[href='/inventory/A10'])", "×3.5", f="寫出中秋×3.5、日均、安全量、到貨前結存：看得懂才敢按確認", r=["R44", "R24", "R27"],
+        n="建立採購單"),
+    click("#poform .howto button", f="用建議建立採購單草稿（還不會寄）", r=["R43"], n="打開楓雅的採購單"),
+    go("/purchasing", f="採購單清單", r=["R43"], n="打開楓雅食品"),
+    click("table.tbl tr", "楓雅食品", f="打開楓雅的採購單草稿", r=["R43"], n="核准前先檢查冷凍庫"),
+    see(".flash.err", "冷凍庫會超過", f="核准前提醒：這張單到貨會讓冷凍庫超過 90 箱", r=["R19", "R20"], n="知道了，勾選後核准"),
+    click('input[name=accept_over]', nav=False, f="勾選「已知超容」，留下紀錄", r=["R19"], n="核准"),
+    click('form[action$="/approve"] button.primary', f="何小姐核准", r=["R43", "R14"], n="寄出"),
+    click('form[action$="/send"] button', f="寄出採購信（附 Excel）", r=["R43", "R45"], n="狀態變在途"),
+    see(".headtags", "在途", f="寄出就記成在途，下次不會重複叫", r=["R43"], n="④ 冷凍庫快滿了怎麼辦"),
+    # ④ 冷凍庫
+    go("/freezer", f="④ 冷凍庫：每天收貨尖峰與打烊箱數", r=["R19", "R20"], n="看延後建議"),
+    see(".card", "建議請", f="快滿時，系統算好請哪家、哪些品項晚幾天送（以前何太太要想很久）", r=["R52", "R19"],
+        n="附上可以直接傳給供應商的訊息"),
+    see("textarea", "冷凍庫容量不足", f="每家一段文字，直接複製傳給供應商", r=["R52"], n="採納"),
+    click('form[action="/freezer/adopt"] button', f="採納延後建議，登錄新的到貨日", r=["R52", "R40"], n="看重算結果"),
+    see(".actioncard", "採納冷凍庫延後建議", f="冷凍庫重算；我方要求的延後不算供應商延誤", r=["R52", "R40"], n="⑤ 晚上打烊"),
+    # ⑤ 打烊
+    go("/close", f="⑤ 打烊：照順序做完", r=["R54"], n="上傳 POS"),
+    click('form[action="/close/simulate"] button', f="上傳今天的 POS（示範：依預估產生）", r=["R50"], n="完成打烊"),
+    click('form[action="/close/finish"] button', f="完成打烊：扣 POS、確認取貨、重算庫存、冷凍庫與補貨", r=["R54", "R22"],
+          n="看結果卡"),
+    see(".actioncard", "做了什麼", f="結果卡用白話說明今天做了什麼、明天會怎樣", r=["R54"], n="進入隔天"),
+    click('form[action="/close/next-day"] button', f="進入隔天 9/15", r=["R54"], n="隔天一早"),
+    go("/today", f="隔天一早：待辦依昨天打烊的結果重排", r=["R54", "R01"], n="主線完成"),
+    see(".todo li", "看晨報", f="一天跑完：何小姐一個人也知道該做什麼、該叫什麼", r=["R54"],
+        n="主線完成。細節可以從下面 9 個情境挑來看"),
+], main=True)
 
 
 scenario("morning", "接手第一天的早上：系統替她記住今天要做什麼",
@@ -139,9 +207,9 @@ scenario("morning", "接手第一天的早上：系統替她記住今天要做�
          f="幫何太太綁定 LINE：輸入何小姐畫面上的綁定碼", r=["R48"], n="按下模擬何太太輸入，完成綁定"),
     click('form[action="/bind"] button', f="完成綁定（未綁定的人收不到任何內容）", r=["R48"],
           n="按「手動試算並寄出」，平常 07:50 排程會自動做"),
-    click('form[action="/morning/run"] button.primary', f="寄出今天的晨報（Email＋何太太的 LINE）", r=["R46", "R48"],
+    click('form[action="/morning/run"] button.primary', f="寄出今天的晨報：何太太、何小姐都收 Email＋LINE", r=["R46", "R48"],
           n="看下方寄送紀錄：Email 與 LINE 各一筆"),
-    see("table.tbl", "何太太", f="Email 寄到測試信箱，何太太的 LINE 收到摘要", r=["R46", "R48"],
+    see("table.tbl", "何太太", f="Email 寄給兩位（教學設定改寄測試信箱），兩位的 LINE 都收到摘要", r=["R46", "R48"],
         n="再按一次寄出，確認不會重寄"),
     click('form[action="/morning/run"] button.primary', f="同一天再按一次：不會重寄", r=["R46"],
           n="畫面會說明今天已寄過"),
@@ -152,7 +220,7 @@ scenario("morning", "接手第一天的早上：系統替她記住今天要做�
     see('a[href^="/download"]', "預警明細_20260914", f="附件是 Excel 明細檔，可以存起來、轉給媽媽", r=["R45", "R46"],
         n="到 LINE 模擬器看何太太手機上收到什麼"),
     go("/sim", f="看店家這邊的 LINE（何太太收到的推播）", r=["R48"], n="右側「店家的 LINE」"),
-    see(".sim-tools", "何太太", f="何太太的 LINE 收到晨報摘要", r=["R48"], n="最後看通知中心"),
+    see(".sim-tools", "何太太", f="何太太、何小姐的 LINE 都收到同一份晨報摘要", r=["R48"], n="最後看通知中心"),
     go("/notifications", f="通知中心：需要處理的事一個來源一則，處理完自動結案", r=["R51", "R26"],
        n="這些就是今天的待辦來源"),
     see("main", "逾期未到", f="逾期的採購單已經自動變成「需處理」通知", r=["R26", "R39", "R51"],
@@ -284,7 +352,7 @@ scenario("tricky", "難搞的訊息：錯字、跟上次一樣、素三牲、語
     see("table.lines tr", ["跟上次一樣", "素貢丸", "30"], f="照上一張確認過的訂單最終版本帶入品項與數量", r=["R12"], n="接著看宮廟的素三牲"),
     go("/sim?c=K05", f="另一種方式：蓮樺寺從 LINE 圖文選單按「跟上次一樣」", r=["R12", "R06"], n="按圖文選單"),
     click(".richmenu a", "跟上次一樣", f="圖文選單「跟上次一樣」：表單帶出上一張的品項與數量", r=["R12"], n="清單已經帶好了"),
-    see("#cart li", None, f="上一張訂單的品項、數量、供應商都帶進來了，可以再改", r=["R12"], n="選送貨日"),
+    see("#rowcount", "已填", f="上一張訂單的品項、數量、供應商都帶進來了，每一列都可以直接改", r=["R12"], n="選送貨日"),
     fill("input[name=pickup]", "2026-09-19", f="客戶選送貨日", r=["R12"], n="送出"),
     click("#orderform button.primary", f="正式送出（等何小姐確認）", r=["R12", "R14"], n="送出後到「我的訂單」看得到這張草稿"),
     see(".mydraft", "已送出", f="「我的訂單」顯示剛送出的草稿，等何小姐確認", r=["R12", "R14"], n="接著看宮廟的素三牲"),
@@ -315,16 +383,15 @@ scenario("reschedule", "善緣改交貨日：冷凍庫會不會爆、叫哪家�
     go("/customers", f="先看客戶設定：誰送貨、誰自取、慣用哪一家", r=["R17", "R10"], n="善緣是送貨客戶"),
     see("table.tbl tr", ["妙香", "自取"], f="量大的送、妙香和炭吉自取；夜市攤販不在名單裡，算零售", r=["R17"], n="切到善緣的手機表單"),
     go("/form?c=K01", f="客戶端：善緣從 LINE 圖文選單開表單（保留原本的下單方式）", r=["R06"], n="搜尋品項"),
-    fill("#q", "香菇", f="打字搜尋品項", r=["R06", "R09"], n="從清單點香菇丸"),
-    click("#list .pitem", "香菇丸", nav=False, f="選香菇丸", r=["R06"], n="選供應商、填數量"),
-    select("#sup", "A03", f="同名品要選哪一家（楓雅、太平洋是兩個東西）", r=["R04"], n="填數量"),
-    fill("#qty", "160", f="善緣這次要 160 包（8 箱）", r=["R06"], n="加入清單"),
-    click("#add", nav=False, f="加入這次要訂的清單", r=["R06"], n="再加素貢丸"),
-    fill("#q", "貢丸", f="再找素貢丸", r=["R06"], n="點素貢丸"),
-    click("#list .pitem", "素貢丸", nav=False, f="選素貢丸", r=["R06"], n="選楓雅"),
-    select("#sup", "A01", f="選楓雅的素貢丸", r=["R04"], n="填數量"),
-    fill("#qty", "120", f="120 包（6 箱）", r=["R06"], n="加入清單"),
-    click("#add", nav=False, f="加入清單", r=["R06"], n="填交貨日 9/16"),
+    fill(f"{ROW} .oq", "香菇", f="第 1 列：打字搜尋商品", r=["R06", "R09"], n="從清單點香菇丸"),
+    click(f"{ROW} .plist .pitem", "香菇丸", nav=False, f="選香菇丸", r=["R06"], n="同一列選哪一家、填數量"),
+    select(f"{ROW} .osup", "A03", f="同名品要選哪一家（楓雅、太平洋是兩個東西）", r=["R04"], n="填數量"),
+    fill(f"{ROW} .oqty", "160", f="善緣這次要 160 包（8 箱）", r=["R06"], n="按「＋新增商品」再加一列"),
+    click("#addrow", nav=False, f="清單右下角「＋新增商品」：多一列，一次把要訂的都填完", r=["R06"], n="第 2 列找素貢丸"),
+    fill(f"{ROW} .oq", "貢丸", f="第 2 列：找素貢丸", r=["R06"], n="點素貢丸"),
+    click(f"{ROW} .plist .pitem", "素貢丸", nav=False, f="選素貢丸", r=["R06"], n="選楓雅"),
+    select(f"{ROW} .osup", "A01", f="選楓雅的素貢丸", r=["R04"], n="填數量"),
+    fill(f"{ROW} .oqty", "120", f="120 包（6 箱）", r=["R06"], n="填交貨日 9/16"),
     fill('input[name=pickup]', "2026-09-16", f="交貨日 9/16（三）", r=["R06", "R17"], n="送出：表單也一樣要何小姐確認"),
     click("#orderform button.primary", f="送出（等何小姐確認）", r=["R14", "R06"], n="切到何小姐的工作台"),
     go("/drafts", f="表單送來的單也進訂單草稿，不會自己成立", r=["R14"], n="打開善緣的草稿"),
@@ -441,11 +508,10 @@ scenario("close", "打烊：POS、取貨、即期一次做完",
     click('form[action$="/exclude"] button', f="排除這筆大量採購，日均重算", r=["R50", "R21"], n="看重複匯出與退貨"),
     see("table.tbl tr", ["POS銷售_0601-0913.csv", "86"], f="整天重複匯出的 86 列自動略過；退貨負數保留扣回", r=["R50"], n="妙香早上用表單下單，下午來拿"),
     go("/form?c=K06", f="客戶端：妙香用表單訂今天下午自取", r=["R06", "R17"], n="找香菇丸"),
-    fill("#q", "香菇", f="搜尋香菇丸", r=["R06"], n="點香菇丸"),
-    click("#list .pitem", "香菇丸", nav=False, f="選香菇丸", r=["R06"], n="妙香沒有慣用廠，要自己選哪一家"),
-    select("#sup", "A03", f="妙香沒有固定用哪家，表單上要自己選", r=["R11", "R04"], n="填數量"),
-    fill("#qty", "5", f="5 包", r=["R06"], n="加入"),
-    click("#add", nav=False, f="加入清單", r=["R06"], n="取貨日今天"),
+    fill(f"{ROW} .oq", "香菇", f="搜尋香菇丸", r=["R06"], n="點香菇丸"),
+    click(f"{ROW} .plist .pitem", "香菇丸", nav=False, f="選香菇丸", r=["R06"], n="妙香沒有慣用廠，要自己選哪一家"),
+    select(f"{ROW} .osup", "A03", f="妙香沒有固定用哪家，表單上要自己選", r=["R11", "R04"], n="填數量"),
+    fill(f"{ROW} .oqty", "5", f="5 包", r=["R06"], n="取貨日今天"),
     fill('input[name=pickup]', "2026-09-14", f="今天下午自取", r=["R17"], n="送出"),
     click("#orderform button.primary", f="送出（等何小姐確認）", r=["R14"], n="何小姐核准"),
     go("/drafts", f="訂單草稿", r=["R14"], n="打開妙香的草稿"),

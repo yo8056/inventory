@@ -10,7 +10,7 @@
   <tr><td><span class="tag {{ 'red' if r.st in ('過期','缺效期') else 'yellow' }}">{{ r.st }}</span>{% if r.b.clearance %}<span class="tag">出清中</span>{% endif %}</td>
     <td><a href="/inventory/{{ r.p.id }}">{{ r.p.name }}</a> <small class="muted">{{ r.p.supplier }}</small></td><td>{{ r.b.lot }}</td>
     <td>{{ r.b.expiry or '—' }}</td><td class="n">{{ r.left if r.left is not none else "" }}</td>
-    <td class="n">{{ r.b.qty|round(1) }} {{ r.p.unit }}</td>
+    <td class="n">{{ r.b.qty|qty(r.p.unit) }}</td>
     <td>
       {% if r.st == '缺效期' %}
         <form method="post" action="/batch/{{ r.b.id }}/expiry" class="row"><input type="date" name="expiry" required><button class="btn small">補填到期日</button></form>
@@ -24,10 +24,10 @@
 </table>
 <p class="hint">優先出貨不需要操作；降價出清仍可賣、POS 照常扣量，之後不再重複提醒；送善緣只限未過期的批次 [10:54]；過期的只能報廢。</p>
 
-<h2>損失統計 <small class="muted">主檔進價 × 數量（規格書 13.3）</small></h2>
+<h2>損失統計 <small class="muted">主檔進價 × 數量</small></h2>
 <p>報廢 NT${{ '{:,.0f}'.format(loss.total_scrap) }}・捐贈 NT${{ '{:,.0f}'.format(loss.total_donate) }}
   {% if loss.top3 %}・損失前三名：{% for n, v in loss.top3 %}{{ n }} NT${{ '{:,.0f}'.format(v) }}{% if not loop.last %}、{% endif %}{% endfor %}（建議檢討叫貨量或即期門檻）{% endif %}</p>
 <table class="tbl small"><tr><th>原因</th><th>品項</th><th>品類</th><th class="n">數量</th><th class="n">金額</th></tr>
-{% for r in loss.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|round(1) }} {{ r.unit }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
+{% for r in loss.rows %}<tr><td>{{ r.type }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td class="n">{{ r.q|qty(r.unit) }}</td><td class="n">{{ '{:,.0f}'.format(r.cost or 0) }}</td></tr>
 {% else %}<tr><td colspan="5" class="empty">還沒有報廢或捐贈</td></tr>{% endfor %}</table>
 {% endblock %}

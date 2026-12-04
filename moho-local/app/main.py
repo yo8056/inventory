@@ -27,6 +27,34 @@ templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals["zip"] = zip
 
 
+def _qround(v) -> int:
+    """給人看的數量取整數（四捨五入）；計算仍用原本的小數。"""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0
+    return int(f + 0.5) if f >= 0 else -int(-f + 0.5)
+
+
+def _qty(v, unit: str = "") -> str:
+    if v is None or v == "":
+        return ""
+    return f"{_qround(v)} {unit or ''}".strip()
+
+
+def _rate(v, unit: str = "") -> str:
+    """日均：保留一位小數，標每天。"""
+    try:
+        return f"{float(v):.1f} {unit or ''}/天".replace(" /", "/")
+    except (TypeError, ValueError):
+        return ""
+
+
+templates.env.filters["qround"] = _qround
+templates.env.filters["qty"] = _qty
+templates.env.filters["rate"] = _rate
+
+
 @app.on_event("startup")
 def _startup() -> None:
     config.ensure_dirs()
@@ -331,7 +359,7 @@ def draft_confirm(request: Request, did: int):
 @app.post("/drafts/{did}/discount")
 def draft_discount(request: Request, did: int, discount: str = Form(""), discount_reason: str = Form("")):
     if (db.get_setting("role") or "店主") != "店主":
-        return back(f"/drafts/{did}", err="只有店主可以設定折讓（規格書 19）", embed=_embed(request))
+        return back(f"/drafts/{did}", err="只有店主可以設定折讓", embed=_embed(request))
     try:
         workflow.set_discount(did, discount, discount_reason)
     except workflow.WorkflowError as e:
@@ -343,7 +371,7 @@ def draft_discount(request: Request, did: int, discount: str = Form(""), discoun
 @app.post("/drafts/{did}/approve")
 def draft_approve(request: Request, did: int, merge: str = Form("")):
     if (db.get_setting("role") or "店主") != "店主":
-        return back(f"/drafts/{did}", err="只有店主可以核准訂單（規格書 19）", embed=_embed(request))
+        return back(f"/drafts/{did}", err="只有店主可以核准訂單", embed=_embed(request))
     try:
         oid, card = workflow.approve(did, merge_into_parent=merge == "1")
     except workflow.WorkflowError as e:
@@ -446,7 +474,7 @@ def typo_suggestions(cat: Catalog | None = None) -> list[dict]:
 def typo_suggestion(request: Request, written: str = Form(...), product_name: str = Form(...), action: str = Form(...)):
     """何小姐處理修正建議：加入常見錯字表，或忽略（之後再出現也不再列出）。"""
     if (db.get_setting("role") or "店主") != "店主":
-        return back("/typos#suggest", err="只有店主可以修改常見錯字表（規格書 19）")
+        return back("/typos#suggest", err="只有店主可以修改常見錯字表")
     if action == "add":
         why = next((x["blocked"] for x in typo_suggestions() if x["written"] == written
                     and x["product_name"] == product_name), "找不到這筆建議")
@@ -469,7 +497,7 @@ def term_save(request: Request, written: str = Form(...), product_name: str = Fo
     from .intake.textnorm import clean
     w = clean(written)
     if (db.get_setting("role") or "店主") != "店主":
-        return back("/typos#typos", err="只有店主可以修改常見錯字表（規格書 19）")
+        return back("/typos#typos", err="只有店主可以修改常見錯字表")
     if not w:
         return back("/typos#typos", err="請填客戶的寫法")
     cat = Catalog()

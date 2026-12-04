@@ -4,14 +4,14 @@
 <div class="pagehead"><h1>需求預估</h1></div>
 <div class="grid2">
 <div class="card">
-  <h3>28 個合格日（規格書 10.1）</h3>
+  <h3>28 個合格日</h3>
   <p>{{ qd[0] }} ～ {{ qd[-1] }}，共 {{ qd|length }} 天。{% if missing %}<span class="tag red">資料缺漏：{{ missing|join('、') }}</span>{% endif %}</p>
   <p class="small muted">剔除：五大節、拜拜日、農曆七月整個月、七月結束後 14 天。往回補到滿 28 天。只算零售；批發另外加在當天需求。</p>
   <details class="calc"><summary>這次剔除的日期（{{ skipped|length }} 天）</summary>
     <p class="small">{% for d, why in skipped|dictsort %}{{ d[5:] }} {{ why }}{% if not loop.last %}；{% endif %}{% endfor %}</p></details>
 </div>
 <div class="card">
-  <h3>星期係數（規格書 10.5，設計）</h3>
+  <h3>星期係數</h3>
   <table class="tbl small"><tr><th></th>{% for w in '一二三四五六日' %}<th class="n">週{{ w }}</th>{% endfor %}<th class="n">合計</th></tr>
   <tr><td>全店</td>{% for x in wd['_store'] %}<td class="n">{{ '%.2f'|format(x) }}</td>{% endfor %}<td class="n">{{ '%.2f'|format(wd['_store']|sum) }}</td></tr>
   <tr><td>{{ pid }}</td>{% for x in wd[pid] %}<td class="n">{{ '%.2f'|format(x) }}</td>{% endfor %}<td class="n">{{ '%.2f'|format(wd[pid]|sum) }}</td></tr></table>
@@ -19,7 +19,7 @@
 </div>
 </div>
 
-<h2>節日係數（規格書 10.2）</h2>
+<h2>節日係數</h2>
 <table class="tbl small"><tr><th>期間</th><th>起訖</th><th>品類</th><th class="n">倍數</th><th>依據</th></tr>
 {% for r in rules %}<tr><td>{{ r.name }}</td><td>{{ r.start }}～{{ r.end }}</td><td>{{ r.cats|sort|join('、') }}</td><td class="n">×{{ r.factor }}</td><td class="small">{{ r.note }}</td></tr>{% endfor %}</table>
 <p class="hint">同一天碰到多個係數取最大值、不相乘 [09:21]；夏天不打折 [09:05]；初一十五、神明生日、冬至、尾牙不調整。可以在 <a href="/settings">店家設定</a> 修改。</p>

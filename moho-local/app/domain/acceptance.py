@@ -259,6 +259,9 @@ def run() -> list[Check]:
             c.expect(any("94" in str(r2[6]) and "87" in str(r2[6]) for r2 in fzrow), "明細查得到 9/15 冷凍庫尖峰 94、打烊 87")
             line = db.q1("SELECT * FROM outbox WHERE channel='line' AND to_addr='何太太'")
             c.expect(line is not None and line["status"] == "已推送", "何太太的 LINE 收到摘要")
+            line2 = db.q1("SELECT * FROM outbox WHERE channel='line' AND to_addr='何小姐'")
+            c.expect(line2 is not None and line2["status"] == "已推送", "何小姐的 LINE 也收到摘要")
+            c.expect("何小姐" in mail["to_addr"] and "何太太" in mail["to_addr"], "Email 收件人是何小姐、何太太兩位")
             r2 = alerts.run_morning("排程")
             c.expect(not r2["sent"], "同鍵重跑不會重寄")
         except Exception as e:  # noqa: BLE001

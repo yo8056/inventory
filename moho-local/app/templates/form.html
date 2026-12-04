@@ -10,109 +10,130 @@
   <div class="m-body">
     {% if last %}<button type="button" class="btn wide" id="repeat">跟上次一樣（帶入 {{ last.id }}：{{ last.lines|length }} 項）</button>
     <p class="small muted" style="margin:4px 0 10px">帶入上一張訂單的品項與數量，可以再改；選好日期後送出。</p>{% endif %}
-    <label>商品</label>
-    <div class="picker">
-      <input id="q" placeholder="點一下看清單，或打字搜尋（例：香）" autocomplete="off">
-      <div id="list" class="plist" hidden></div>
-    </div>
-    <div id="chosen" class="chosen" hidden>
-      <div><b id="cname"></b></div>
-      <label>供應商</label><select id="sup"></select>
-      <label>數量</label><div class="row"><input id="qty" type="number" min="1" value="1" class="num"><span id="unit"></span></div>
-      <button type="button" class="btn primary wide" id="add">加入清單</button>
-    </div>
     <form method="post" action="/form" id="orderform">
       <input type="hidden" name="c" value="{{ cust.id }}">
       <h3>這次要訂</h3>
-      <ul id="cart" class="cart"><li class="muted">還沒有商品</li></ul>
+      <p class="small muted" style="margin:0 0 6px">每一列填一項：商品、哪一家、數量。要多訂就按「＋新增商品」，全部填好再一起送出。</p>
+      <ol id="rows" class="orows"></ol>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <span class="small muted" id="rowcount"></span>
+        <button type="button" class="btn" id="addrow">＋新增商品</button>
+      </div>
       <label>取貨日</label><input type="date" name="pickup" required>
       <button class="btn primary wide big">送出（等何小姐確認）</button>
     </form>
   </div>
 </div>
 <p class="center"><a class="btn" href="{{ '/my?c=' ~ cust.id if dev_switch else '/my' }}">我的訂單與草稿 →</a></p>
-<p class="hint center">規格書 6.2：只比對主檔品名、不設別名；先比「包含」，沒有結果再逐字比對（一半以上的字相符）。</p>
 {% endblock %}
 {% block scripts %}
 <script>
 const DATA = {{ data|tojson }};
 const LAST = {{ last|tojson }};
 const norm = s => s.normalize('NFKC').replace(/\s+/g, '');
-const q = document.getElementById('q'), list = document.getElementById('list');
-let composing = false, timer = null, current = null;
+const rows = document.getElementById('rows');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-function render(items, hint) {
-  list.innerHTML = '';
+// ---- 一列一項：商品（可搜尋）・供應商・數量 ----
+function addRow(pre) {
+  const li = document.createElement('li'); li.className = 'orow';
+  li.innerHTML = `<div class="picker"><input class="oq" placeholder="商品：點一下看清單，或打字搜尋" autocomplete="off"><div class="plist" hidden></div></div>
+    <div class="row orow-2"><select name="pid" class="osup"><option value="">先選商品</option></select>
+      <input name="qty" type="number" min="1" class="num oqty" placeholder="數量"><span class="ounit"></span>
+      <button type="button" class="x" title="刪除這一列">×</button></div>`;
+  rows.appendChild(li);
+  if (pre) { const it = DATA.find(d => d.suppliers.some(x => x.id === pre.pid)); if (it) choose(li, it, pre.pid); li.querySelector('.oqty').value = pre.qty; }
+  count();
+  return li;
+}
+function count() {
+  const n = [...rows.querySelectorAll('.osup')].filter(s => s.value).length;
+  document.getElementById('rowcount').textContent = n ? `已填 ${n} 項` : '';
+}
+function render(li, items, hint) {
+  const list = li.querySelector('.plist'); list.innerHTML = '';
   if (hint) list.insertAdjacentHTML('beforeend', `<div class="phint">${hint}</div>`);
-  if (!items.length) { list.insertAdjacentHTML('beforeend', '<div class="phint">找不到相符商品，可以點空白處依分類瀏覽</div>'); }
+  if (!items.length) list.insertAdjacentHTML('beforeend', '<div class="phint">找不到相符商品，清空可以依分類瀏覽</div>');
   let group = null;
   items.slice(0, 60).forEach(it => {
     const g = it._group || '';
-    if (g && g !== group) { group = g; list.insertAdjacentHTML('beforeend', `<div class="pgroup">${g}</div>`); }
+    if (g && g !== group) { group = g; list.insertAdjacentHTML('beforeend', `<div class="pgroup">${esc(g)}</div>`); }
     const b = document.createElement('button'); b.type = 'button'; b.className = 'pitem';
-    b.textContent = it.name; b.onclick = () => choose(it); list.appendChild(b);
+    b.textContent = it.name; b.onclick = () => { choose(li, it); li.querySelector(it.suppliers.length > 1 && !it.default ? '.osup' : '.oqty').focus(); };
+    list.appendChild(b);
   });
   list.hidden = false;
 }
-function browse() {
-  const freq = DATA.filter(d => d.frequent).map(d => ({...d, _group: '常買／最近買'}));
-  const rest = [...DATA].sort((a, b) => a.category.localeCompare(b.category)).map(d => ({...d, _group: d.category}));
-  render([...freq, ...rest]);
-}
-function search() {
-  const t = norm(q.value);
-  if (!t) return browse();
+function search(li) {
+  const t = norm(li.querySelector('.oq').value);
+  if (!t) {
+    const freq = DATA.filter(d => d.frequent).map(d => ({...d, _group: '常買／最近買'}));
+    const rest = [...DATA].sort((a, b) => a.category.localeCompare(b.category)).map(d => ({...d, _group: d.category}));
+    return render(li, [...freq, ...rest]);
+  }
   let hits = DATA.filter(d => norm(d.name).includes(t));
   hits.sort((a, b) => (norm(b.name).startsWith(t) - norm(a.name).startsWith(t)) || (b.frequent - a.frequent));
-  if (hits.length) return render(hits);
+  if (hits.length) return render(li, hits);
   const need = Math.ceil(t.length / 2);
   const fuzzy = DATA.filter(d => [...t].filter(ch => d.name.includes(ch)).length >= need);
-  render(fuzzy, fuzzy.length ? '您是不是要找：' : '');
+  render(li, fuzzy, fuzzy.length ? '您是不是要找：' : '');
 }
-q.addEventListener('focus', () => q.value ? search() : browse());
-q.addEventListener('compositionstart', () => composing = true);
-q.addEventListener('compositionend', () => { composing = false; search(); });
-q.addEventListener('input', () => { if (composing) return; clearTimeout(timer); timer = setTimeout(search, 200); });
-document.addEventListener('click', e => { if (!e.target.closest('.picker')) list.hidden = true; });
+function choose(li, it, pid) {
+  li.querySelector('.plist').hidden = true;
+  li.querySelector('.oq').value = it.name;
+  const sup = li.querySelector('.osup'); sup.innerHTML = '';
+  // 只有一家就直接帶入；有慣用廠就預選並排第一；都沒有才要客戶選
+  if (!pid && !it.default && it.suppliers.length > 1) sup.insertAdjacentHTML('beforeend', '<option value="">要哪一家？</option>');
+  const ordered = [...it.suppliers].sort((a, b) => (b.id === it.default) - (a.id === it.default));
+  ordered.forEach(s => sup.insertAdjacentHTML('beforeend',
+    `<option value="${s.id}" ${s.id === (pid || it.default) || it.suppliers.length === 1 ? 'selected' : ''}>${esc(s.label)}</option>`));
+  li.querySelector('.ounit').textContent = it.suppliers[0].unit;
+  count();
+}
+let composing = false, timer = null;
+rows.addEventListener('focusin', e => { if (e.target.matches('.oq')) search(e.target.closest('.orow')); });
+rows.addEventListener('compositionstart', () => composing = true);
+rows.addEventListener('compositionend', e => { composing = false; if (e.target.matches('.oq')) search(e.target.closest('.orow')); });
+rows.addEventListener('input', e => {
+  if (!e.target.matches('.oq') || composing) return;
+  const li = e.target.closest('.orow');
+  li.querySelector('.osup').innerHTML = '<option value="">先選商品</option>'; count();
+  clearTimeout(timer); timer = setTimeout(() => search(li), 200);
+});
+rows.addEventListener('change', e => { if (e.target.matches('.osup')) count(); });
+rows.addEventListener('click', e => {
+  if (!e.target.matches('.x')) return;
+  e.target.closest('.orow').remove();
+  if (!rows.children.length) addRow();
+  count();
+});
+document.addEventListener('click', e => {
+  rows.querySelectorAll('.orow').forEach(li => { if (!li.contains(e.target)) li.querySelector('.plist').hidden = true; });
+});
+document.getElementById('addrow').onclick = () => addRow().querySelector('.oq').focus();
 
-function choose(it) {
-  current = it; list.hidden = true; q.value = it.name;
-  document.getElementById('chosen').hidden = false;
-  document.getElementById('cname').textContent = it.name;
-  const sup = document.getElementById('sup'); sup.innerHTML = '';
-  if (!it.default && it.suppliers.length > 1) sup.insertAdjacentHTML('beforeend', '<option value="">請選擇</option>');
-  it.suppliers.forEach(s => sup.insertAdjacentHTML('beforeend', `<option value="${s.id}" ${s.id === it.default ? 'selected' : ''}>${s.label}</option>`));
-  document.getElementById('unit').textContent = it.suppliers[0].unit;
-}
-const cart = new Map();
-document.getElementById('add').onclick = () => {
-  const pid = document.getElementById('sup').value, qty = parseInt(document.getElementById('qty').value, 10);
-  if (!pid) { alert('請選擇供應商'); return; }
-  if (!(qty > 0)) { alert('數量要是正整數'); return; }
-  const s = current.suppliers.find(x => x.id === pid);
-  const prev = cart.get(pid);
-  cart.set(pid, {name: current.name, sup: s.label, unit: s.unit, qty: (prev ? prev.qty : 0) + qty});
-  drawCart(); q.value = ''; q.focus();
-};
+// 送出前檢查：有填商品的列都要選好哪一家、填好數量；空白列不送
+document.getElementById('orderform').addEventListener('submit', e => {
+  const bad = [];
+  rows.querySelectorAll('.orow').forEach((li, i) => {
+    const name = li.querySelector('.oq').value.trim(), pid = li.querySelector('.osup').value, q = li.querySelector('.oqty').value;
+    if (!name && !q) return;
+    if (!pid) bad.push(`第 ${i + 1} 列「${name || '（沒填商品）'}」還沒選商品或哪一家`);
+    else if (!(parseInt(q, 10) > 0)) bad.push(`第 ${i + 1} 列「${name}」數量要是正整數`);
+  });
+  if (!rows.querySelector('.osup option:checked[value]:not([value=""])')) bad.push('請至少填一項商品');
+  if (bad.length) { e.preventDefault(); alert(bad.join('\n')); }
+});
+
 function loadLast() {
   if (!LAST) return;
-  cart.clear();
-  LAST.lines.forEach(l => cart.set(l.pid, {name: l.name, sup: l.sup, unit: l.unit, qty: l.qty}));
-  drawCart();
+  rows.innerHTML = '';
+  LAST.lines.forEach(l => addRow({pid: l.pid, qty: l.qty}));
   document.querySelector('input[name=pickup]').focus();
 }
 const rb = document.getElementById('repeat');
 if (rb) rb.onclick = loadLast;
-{% if repeat %}document.addEventListener('DOMContentLoaded', loadLast);{% endif %}
-function drawCart() {
-  const ul = document.getElementById('cart'); ul.innerHTML = '';
-  if (!cart.size) { ul.innerHTML = '<li class="muted">還沒有商品</li>'; return; }
-  cart.forEach((v, pid) => {
-    ul.insertAdjacentHTML('beforeend', `<li>${v.name}（${v.sup}） ${v.qty} ${v.unit}
-      <input type="hidden" name="pid" value="${pid}"><input type="hidden" name="qty" value="${v.qty}">
-      <button type="button" class="x" data-pid="${pid}">×</button></li>`);
-  });
-  ul.querySelectorAll('.x').forEach(b => b.onclick = () => { cart.delete(b.dataset.pid); drawCart(); });
-}
+addRow();
+{% if repeat %}loadLast();{% endif %}
 </script>
 {% endblock %}

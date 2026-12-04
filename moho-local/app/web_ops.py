@@ -421,7 +421,7 @@ def reports_validation_cached():
 def forecast_model(request: Request, category: str = Form(...), model: str = Form(...)):
     val = reports_validation_cached()
     if model == "weekday" and category not in val["eligible"]:
-        return back("/forecast", err=f"{category} 還沒有連續 4 週星期係數版誤差較低，不能切換（規格書 10.5）")
+        return back("/forecast", err=f"{category} 還沒有連續 4 週星期係數版誤差較低，不能切換")
     m = dict(store.get("forecast_model"))
     m[category] = model
     store.put("forecast_model", m, actor())
@@ -773,7 +773,7 @@ def outbox_page(request: Request, id: int | None = None):
 @router.get("/download")
 def download(request: Request, path: str):
     if role() == GUEST:
-        return back("/outbox", err="訪客不能下載附件（規格書 19 章）")
+        return back("/outbox", err="訪客不能下載附件")
     p = Path(path).resolve()
     if config.VAR_DIR.resolve() not in p.parents or not p.exists():
         raise HTTPException(404)

@@ -273,7 +273,7 @@ def _side_notifications(customer: dict, seg: list[dict], intents: dict, suspicio
         it = intents.get(m["id"])
         if it in ("改期", "取消"):
             notify.notify(f"msg:{m['id']}:reschedule", "客戶改期", "需處理", f"{customer['name']} 要求{it}",
-                          f"「{m['llm_text']}」改期要何小姐核准後才生效（規格書 6.5）。", f"/sim?c={customer['id']}")
+                          f"「{m['llm_text']}」改期要何小姐核准後才生效。", f"/sim?c={customer['id']}")
         if m["id"] in suspicious:
             notify.notify(f"msg:{m['id']}:suspicious", "可疑訊息", "提醒", f"{customer['name']} 的訊息含可疑指令",
                           f"「{m['llm_text'][:60]}」只保留原文，系統沒有執行。",

@@ -24,41 +24,42 @@
         {% for r in ['店主','店員','訪客'] %}<option {{ 'selected' if role == r }}>{{ r }}</option>{% endfor %}
       </select>
     </form>
-    <label class="citetoggle" title="顯示或隱藏頁面上的需求出處（逐字稿時間、規格書章節）"><input type="checkbox" id="citetoggle"> 出處</label>
+    <label class="citetoggle" title="顯示或隱藏頁面上的需求出處（訪談逐字稿的時間點）"><input type="checkbox" id="citetoggle"> 出處</label>
     <a href="/notifications" class="bell" title="通知中心">🔔{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
   </div>
 </header>
 <div class="shell">
 <aside class="sidenav">
-  <a href="/today" class="{{ 'on' if nav == 'today' }}">今日待辦</a>
-  <div class="navgroup">接單</div>
+  <a href="/today" class="{{ 'on' if nav == 'today' }} navtoday">今日待辦</a>
+  <div class="navgroup"><span class="ng-time">開店前</span>早上先看</div>
+  <a href="/morning" class="{{ 'on' if nav == 'morning' }}">晨報</a>
+  <a href="/notifications" class="{{ 'on' if nav == 'notifications' }}">通知中心{% if open_notifications %}<b class="count red">{{ open_notifications }}</b>{% endif %}</a>
+  <a href="/freezer" class="{{ 'on' if nav == 'freezer' }}">冷凍庫</a>
+  <div class="navgroup"><span class="ng-time">收貨時</span>供應商送貨來</div>
+  <a href="/purchasing" class="{{ 'on' if nav == 'purchasing' }}">採購單・到貨・延誤</a>
+  <div class="navgroup"><span class="ng-time">白天</span>接單、叫貨</div>
   <a href="/drafts" class="{{ 'on' if nav == 'drafts' }}">訂單草稿{% if open_drafts %}<b class="count">{{ open_drafts }}</b>{% endif %}</a>
   <a href="/orders" class="{{ 'on' if nav == 'orders' }}">訂單與改期</a>
   <a href="/pickups" class="{{ 'on' if nav == 'pickups' }}">今日取貨</a>
-  <div class="navgroup">叫貨與到貨</div>
-  <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議</a>
-  <a href="/purchasing" class="{{ 'on' if nav == 'purchasing' }}">採購單・到貨・延誤</a>
-  <a href="/freezer" class="{{ 'on' if nav == 'freezer' }}">冷凍庫</a>
-  <div class="navgroup">庫存</div>
-  <a href="/inventory" class="{{ 'on' if nav == 'inventory' }}">每日庫存</a>
-  <a href="/future" class="{{ 'on' if nav == 'future' }}">未來庫存表</a>
+  <a href="/replenish" class="{{ 'on' if nav == 'replenish' }}">補貨建議（叫貨）</a>
+  <div class="navgroup"><span class="ng-time">打烊</span>關店前做完</div>
   <a href="/expiry" class="{{ 'on' if nav == 'expiry' }}">效期與即期</a>
-  <a href="/consign" class="{{ 'on' if nav == 'consign' }}">寄售糕粿</a>
-  <div class="navgroup">每天固定</div>
-  <a href="/morning" class="{{ 'on' if nav == 'morning' }}">晨報（開店前）</a>
   <a href="/close" class="{{ 'on' if nav == 'close' and request.url.path != '/pos/imports' }}">打烊作業</a>
   <a href="/pos/imports" class="{{ 'on' if request.url.path == '/pos/imports' }}">POS 匯入紀錄</a>
-  <div class="navgroup">查詢與設定</div>
+  <div class="navgroup"><span class="ng-time ng-any">隨時查</span>庫存與報表</div>
+  <a href="/inventory" class="{{ 'on' if nav == 'inventory' }}">每日庫存</a>
+  <a href="/future" class="{{ 'on' if nav == 'future' }}">未來庫存表</a>
   <a href="/reports" class="{{ 'on' if nav == 'reports' }}">報表（日報・週報・損失）</a>
   <a href="/forecast" class="{{ 'on' if nav == 'forecast' }}">需求預估</a>
-  <a href="/rules" class="{{ 'on' if nav == 'rules' }}">規則說明</a>
-  <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
+  <a href="/consign" class="{{ 'on' if nav == 'consign' }}">寄售糕粿（拜拜日）</a>
+  <div class="navgroup"><span class="ng-time ng-any">資料與設定</span>不常動</div>
   <a href="/customers" class="{{ 'on' if nav == 'customers' }}">客戶與 LINE 好友</a>
+  <a href="/items" class="{{ 'on' if nav == 'items' }}">品項主檔</a>
   <a href="/typos" class="{{ 'on' if nav == 'typos' }}">常見錯字</a>
   <a href="/connect" class="{{ 'on' if nav == 'connect' }}">連線設定（LINE・Email）</a>
-  <a href="/items" class="{{ 'on' if nav == 'items' }}">品項主檔</a>
-  <a href="/notifications" class="{{ 'on' if nav == 'notifications' }}">通知中心</a>
-  <div class="navgroup">示範與驗收</div>
+  <a href="/settings" class="{{ 'on' if nav == 'settings' }}">店家設定</a>
+  <a href="/rules" class="{{ 'on' if nav == 'rules' }}">規則說明</a>
+  <div class="navgroup"><span class="ng-time ng-any">示範與驗收</span></div>
   <a href="/tour" class="{{ 'on' if nav == 'tour' }} navtour">▶ 驗收導覽</a>
   <a href="/sim" class="{{ 'on' if nav == 'sim' }}">LINE 模擬器（客戶端）</a>
   <a href="/form" class="{{ 'on' if nav == 'form' }}">手機表單（客戶端）</a>

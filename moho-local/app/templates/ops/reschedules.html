@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}改期{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>改取貨日 <small class="muted">規格書 6.5</small></h1></div>
+<div class="pagehead"><h1>改取貨日</h1></div>
 <p class="hint">客戶在 LINE 提出改期，或何小姐登錄申請；系統先試算新舊日期的庫容。核准後正式交期才改；申請中照原日期計算；拒絕時保留原日期和原因。
   已經備好的貨仍占庫位，要到取貨確認才釋放。</p>
 <table class="tbl small"><tr><th>單號</th><th>客戶</th><th>原日期</th><th>新日期</th><th>狀態</th><th>原因</th><th>影響預覽</th><th></th></tr>
@@ -9,7 +9,7 @@
   <td><span class="status {{ 's-待確認' if r.status == '申請中' else 's-已核准' if r.status == '已核准' else 's-已作廢' }}">{{ r.status }}</span></td><td class="small">{{ r.reason }}</td>
   <td class="small">{% if previews[r.id] %}{% set pv = previews[r.id] %}
     冷凍庫尖峰：{% for b, a in zip(pv.before, pv.after) if b.peak != a.peak %}{{ fmt_date(b.day) }} {{ b.peak }}→<b class="{{ 'fail' if a.peak > cfg.capacity }}">{{ a.peak }}</b>{% if not loop.last %}、{% endif %}{% else %}不變{% endfor %}
-    {% if pv.short %}<br><span class="tag red">改期後會缺：{% for pid, q in pv.short %}{{ pid }} {{ '%.1f'|format(q) }}{% endfor %}</span>{% endif %}{% endif %}</td>
+    {% if pv.short %}<br><span class="tag red">改期後會缺：{% for pid, q in pv.short %}{{ pid }} {{ q|qty }}{% endfor %}</span>{% endif %}{% endif %}</td>
   <td>{% if r.status == '申請中' %}<form method="post" action="/reschedules/{{ r.id }}/decide" class="row">
     <button class="btn small primary" name="decision" value="approve">核准</button><input name="reason" placeholder="拒絕原因"><button class="btn small" name="decision" value="reject">拒絕</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8" class="empty">沒有改期紀錄</td></tr>{% endfor %}</table>
