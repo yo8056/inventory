@@ -248,6 +248,12 @@ def start_scheduler() -> None:
                     run_morning("排程")
             except Exception:  # noqa: BLE001
                 pass
+            try:  # 每天下班時間自動匯入 POS（店方決議 2026/12/4）
+                from . import posimport
+                if posimport.due(datetime.now()):
+                    posimport.run("排程", "系統")
+            except Exception:  # noqa: BLE001
+                pass
             _time.sleep(30)
 
     threading.Thread(target=loop, daemon=True).start()

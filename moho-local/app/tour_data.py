@@ -229,7 +229,7 @@ scenario("coedit", "客戶自己看草稿、一起編輯；零售預訂；常見
     click("table.tbl tr.rowlink, table.tbl a", "妙香", f="打開妙香的草稿", r=["R14"], n="豆干已是 6 包"),
     see("table.lines tr", ["豆干", "6"], f="客戶在草稿頁改的內容，何小姐這邊同一張草稿看得到", r=["R14"], n="核准"),
     click('form[action$="/approve"] button', f="何小姐核准成立", r=["R14"], n="到常見錯字表"),
-    go("/customers#typos", f="常見錯字表：所有客戶共用，只當作給 AI 的提示", r=["R09", "R54"], n="表上已有教學資料的錯字"),
+    go("/typos#typos", f="常見錯字表：所有客戶共用，只當作給 AI 的提示", r=["R09", "R54"], n="表上已有教學資料的錯字"),
     see('.typos input[name=written]', "香姑丸", f="妙香常打的「香姑丸」在表上；表上沒有的錯字 AI 也會自己判斷", r=["R09", "R54"],
         n="試試看把有歧義的寫法放進去"),
     fill('.typos form.term-add input[name=written]', "香菇", f="何小姐想設定「香菇」就是香菇素蠔油", r=["R09"], n="選品名"),

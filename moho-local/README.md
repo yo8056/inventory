@@ -190,8 +190,26 @@ var/                   資料庫與音檔（不進 git）
 | Jinja2＋HTMX | Jinja2＋少量原生 JavaScript | 不依賴外部 CDN |
 | `replay` LLM 提供者 | 還沒做；測試用 mock | 之後再補 |
 
+## 接上 LINE 與 Gmail
+
+都在側欄「連線設定（LINE・Email）」（`/connect`），只有店主可以改；金鑰存在本機資料庫，不進 git。
+
+**LINE 官方帳號**（規格書 6.10）
+
+1. LINE Developers 建立 Messaging API channel，把 Channel secret 與 Channel access token 填進連線設定。
+2. LINE 只連得到網際網路上的 https 網址。本機測試用 `ngrok http 8765`（或 `cloudflared tunnel --url http://127.0.0.1:8765`），把得到的 https 網址填進「系統的公開網址」。
+3. 把頁面上的 Webhook URL（`…/line/webhook`）填回 LINE Developers，打開 Use webhook；官方帳號後台關掉自動回應與歡迎訊息。
+4. 圖文選單在官方帳號後台設定，三個區塊用「文字」送出「我的訂單」「下單表單」「跟上次一樣」。
+5. 客戶加好友後先當零售客人；何小姐在「客戶與 LINE 好友」頁指認批發客戶。
+6. 正式使用前，在連線設定關掉「開發模式」，客戶頁面就只能用 LINE 傳來的專屬連結開。
+
+**Gmail**（規格書 12.1）：Google 帳戶開兩步驟驗證，產生「應用程式密碼」，連同 Gmail 帳號填進連線設定，再按「寄一封測試信」。教學設定下所有信都改寄到測試信箱。
+
+**供應商回報交期**（規格書 12.5）：採購信自動附上這張單的回報連結（`/s/…`）；供應商回報後進通知中心，何小姐在採購單頁預覽後採納。
+
 ## 還沒有的功能
 
-- 真的 LINE 官方帳號 webhook、圖文選單與 LIFF 登入（目前用模擬器和開發模式切換客戶代替）。
-- 雲端部署（Cloud Run、Supabase、Cloud Scheduler、Resend）；本機版用 SQLite、程式內排程與寄件匣代替。
-- 規格書 21.2 的後續版本：採購信回報連結、寄售結算、去年同期、POS 備註自動比對取貨、自動寄週報。
+- LIFF 登入（目前用 7 天有效的專屬連結代替）、用 API 建立圖文選單（目前在官方帳號後台設定）。
+- 雲端部署（Cloud Run、Supabase、Cloud Scheduler）；本機版用 SQLite、程式內排程。
+- POS 直接串接（目前用 CSV 放進資料夾匯入，見規格書 4.3）。
+- 規格書 21.2 的後續版本：寄售結算、去年同期、POS 備註自動比對取貨、自動寄週報。

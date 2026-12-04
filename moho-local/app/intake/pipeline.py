@@ -34,7 +34,13 @@ def send_out(customer_id: str, kind: str, text: str, payload: dict | None = None
                         " VALUES (?,?,?,?,?,?,?,?,?)",
                         (customer_id, "out", "system", kind, text, db.jdump(payload) if payload else None,
                          draft_id, "processed", db.now_iso()))
-        return cur.lastrowid
+        mid = cur.lastrowid
+    from .. import line   # 綁了 LINE 的客戶同步送到 LINE；沒設定金鑰時什麼都不做
+    try:
+        line.deliver(mid, customer_id, kind, text, payload)
+    except Exception:  # noqa: BLE001 - LINE 失敗不影響本機流程（deliver 自己會記錄與通知）
+        traceback.print_exc()
+    return mid
 
 
 # ---------- inbound ----------

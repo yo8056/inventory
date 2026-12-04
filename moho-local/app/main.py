@@ -71,7 +71,7 @@ NAV = {"today": "today", "drafts": "drafts", "orders": "orders", "pickups": "pic
        "notifications": "notifications", "reports": "reports", "settings": "settings", "rules": "rules",
        "customers": "customers", "items": "items", "sim": "sim", "form": "form", "outbox": "outbox",
        "acceptance": "acceptance", "dev": "dev", "pos": "close", "reschedules": "orders",
-       "audit": "audit", "tour": "tour", "demo": "tour"}
+       "audit": "audit", "tour": "tour", "demo": "tour", "connect": "connect", "typos": "typos"}
 
 
 def back(url: str, err: str | None = None, msg: str | None = None, embed: bool = False) -> RedirectResponse:
@@ -122,7 +122,9 @@ def sim(request: Request, c: str = "K06"):
         raise HTTPException(404)
     days = sorted({m["at"].date().isoformat() for m in seed.parse_line_export()})
     staff = db.q("SELECT * FROM outbox WHERE channel='line' ORDER BY id DESC LIMIT 12")
-    return render(request, "sim.html", customers=_customers(), cust=cust, scenarios=SCENARIOS, days=days, staff=staff)
+    from .intake import tokens
+    return render(request, "sim.html", customers=_customers(), cust=cust, scenarios=SCENARIOS, days=days, staff=staff,
+                  ctoken=tokens.customer_token(c))
 
 
 @app.get("/sim/chat/{cid}", response_class=HTMLResponse)
@@ -405,9 +407,60 @@ def notification_close(request: Request, nid: int):
 
 @app.get("/customers", response_class=HTMLResponse)
 def customers(request: Request):
+    friends = db.q("SELECT u.*, c.name AS cust_name, c.type AS cust_type FROM line_users u "
+                   "LEFT JOIN customers c ON c.id=u.customer_id ORDER BY (c.type='零售') DESC, u.followed_at DESC")
+    from . import line
+    return render(request, "customers.html", customers=_customers(), friends=friends, line_live=line.live(),
+                  wholesale=[c for c in _customers() if c["type"] != seed.RETAIL])
+
+
+@app.get("/typos", response_class=HTMLResponse)
+def typos_page(request: Request):
+    """常見錯字與修正建議（所有客戶共用，規格書 6.6）。"""
+    cat = Catalog()
     hints = db.q("SELECT * FROM typo_hints ORDER BY updated_at DESC, written")
-    names = sorted({p["name"] for p in Catalog().products})
-    return render(request, "customers.html", customers=_customers(), hints=hints, names=names)
+    return render(request, "typos.html", hints=hints, names=sorted(cat.by_name), suggestions=typo_suggestions(cat))
+
+
+def typo_suggestions(cat: Catalog | None = None) -> list[dict]:
+    """待處理的錯字修正建議，次數多的在前；有歧義的標出原因、不能加入。"""
+    cat = cat or Catalog()
+    rows = db.q("SELECT * FROM typo_suggestions WHERE status='待處理' ORDER BY count DESC, last_seen DESC")
+    per_written = defaultdict(set)
+    for r in rows:
+        per_written[r["written"]].add(r["product_name"])
+    out = []
+    for r in rows:
+        why = None
+        if r["product_name"] not in cat.by_name:
+            why = "主檔已經沒有這個品項"
+        elif len(per_written[r["written"]]) > 1:
+            why = f"同一個寫法被更正成不同品項：{'、'.join(sorted(per_written[r['written']]))}"
+        else:
+            why = cat.term_conflict(r["written"], r["product_name"])
+        out.append(dict(r, blocked=why))
+    return out
+
+
+@app.post("/typos/suggestion")
+def typo_suggestion(request: Request, written: str = Form(...), product_name: str = Form(...), action: str = Form(...)):
+    """何小姐處理修正建議：加入常見錯字表，或忽略（之後再出現也不再列出）。"""
+    if (db.get_setting("role") or "店主") != "店主":
+        return back("/typos#suggest", err="只有店主可以修改常見錯字表（規格書 19）")
+    if action == "add":
+        why = next((x["blocked"] for x in typo_suggestions() if x["written"] == written
+                    and x["product_name"] == product_name), "找不到這筆建議")
+        if why:
+            return back("/typos#suggest", err=why)
+        with db.tx() as c:
+            c.execute("INSERT INTO typo_hints(written,product_name,updated_at) VALUES (?,?,?) ON CONFLICT(written) "
+                      "DO UPDATE SET product_name=excluded.product_name, updated_at=excluded.updated_at",
+                      (written, product_name, db.now_iso()))
+            c.execute("UPDATE typo_suggestions SET status='已加入' WHERE written=? AND product_name=?", (written, product_name))
+        return back("/typos#suggest", msg=f"已加入常見錯字表：「{written}」→ {product_name}")
+    with db.tx() as c:
+        c.execute("UPDATE typo_suggestions SET status='已忽略' WHERE written=? AND product_name=?", (written, product_name))
+    return back("/typos#suggest", msg=f"已忽略「{written}」→ {product_name}")
 
 
 @app.post("/terms/save")
@@ -416,31 +469,32 @@ def term_save(request: Request, written: str = Form(...), product_name: str = Fo
     from .intake.textnorm import clean
     w = clean(written)
     if (db.get_setting("role") or "店主") != "店主":
-        return back("/customers#typos", err="只有店主可以修改常見錯字表（規格書 19）")
+        return back("/typos#typos", err="只有店主可以修改常見錯字表（規格書 19）")
     if not w:
-        return back("/customers#typos", err="請填客戶的寫法")
+        return back("/typos#typos", err="請填客戶的寫法")
     cat = Catalog()
     if product_name not in cat.by_name:
-        return back("/customers#typos", err=f"主檔沒有「{product_name}」")
+        return back("/typos#typos", err=f"主檔沒有「{product_name}」")
     if w == clean(product_name):
-        return back("/customers#typos", err="寫法和品名一樣，不需要列")
+        return back("/typos#typos", err="寫法和品名一樣，不需要列")
     why = cat.term_conflict(w, product_name)
     if why:
-        return back("/customers#typos", err=why)
+        return back("/typos#typos", err=why)
     with db.tx() as c:
         if old_written and old_written != w:
             c.execute("DELETE FROM typo_hints WHERE written=?", (old_written,))
         c.execute("INSERT INTO typo_hints(written,product_name,updated_at) VALUES (?,?,?) ON CONFLICT(written) "
                   "DO UPDATE SET product_name=excluded.product_name, updated_at=excluded.updated_at",
                   (w, product_name, db.now_iso()))
-    return back("/customers#typos", msg=f"已儲存：「{w}」→ {product_name}")
+        c.execute("UPDATE typo_suggestions SET status='已加入' WHERE written=? AND product_name=?", (w, product_name))
+    return back("/typos#typos", msg=f"已儲存：「{w}」→ {product_name}")
 
 
 @app.post("/terms/delete")
 def term_delete(request: Request, written: str = Form(...)):
     with db.tx() as c:
         c.execute("DELETE FROM typo_hints WHERE written=?", (written,))
-    return back("/customers#typos", msg=f"已刪除「{written}」", embed=_embed(request))
+    return back("/typos#typos", msg=f"已刪除「{written}」", embed=_embed(request))
 
 
 @app.get("/items", response_class=HTMLResponse)
@@ -455,7 +509,8 @@ def items(request: Request):
 # ---------------- customer form (LIFF stand-in) ----------------
 
 @app.get("/form", response_class=HTMLResponse)
-def form_page(request: Request, c: str = "K04"):
+def form_page(request: Request, c: str = ""):
+    c = _who(request, c)
     cat = Catalog()
     cust = cat.customers.get(c)
     freq = cat.freq.get(c, {})
@@ -470,8 +525,9 @@ def form_page(request: Request, c: str = "K04"):
         data.append({"name": n, "category": ps[0]["category"], "frequent": freq.get(n, 0) > 0,
                      "suppliers": [{"id": p["id"], "label": extract.short_supplier(p["supplier"]), "unit": p["unit"]}
                                    for p in ps], "default": default})
-    return render(request, "form.html", customers=_customers(), cust=cust, data=data, last=_last_order(c),
-                  repeat=request.query_params.get("repeat") == "1")
+    return _with_cookie(request, render(request, "form.html", customers=_customers() if _dev_switch() else [], cust=cust,
+                                        data=data, last=_last_order(c), repeat=request.query_params.get("repeat") == "1",
+                                        dev_switch=_dev_switch()))
 
 
 def _last_order(c: str) -> dict | None:
@@ -496,8 +552,43 @@ def _cust_or_404(c: str) -> dict:
     return cust
 
 
+CUST_COOKIE = "moho_c"
+
+
+def _dev_switch() -> bool:
+    return (db.get_setting("dev_customer_switch") or "on") == "on"
+
+
+def _who(request: Request, c: str | None = None) -> str:
+    """客戶頁面是誰在看：LINE 傳來的專屬連結（t）或它留下的 cookie。
+    開發模式（連線設定頁可關）才接受網址上的 ?c= 切換身分。"""
+    from .intake import tokens
+    cid = tokens.customer_from(request.query_params.get("t"))
+    if not cid and _dev_switch() and c:
+        cid = c
+    cid = cid or tokens.customer_from(request.cookies.get(CUST_COOKIE))
+    if not cid and _dev_switch():
+        cid = "K04"
+    if not cid or cid not in Catalog().customers:
+        raise HTTPException(403, "請從 LINE 的「我的訂單」連結開啟這個頁面")
+    return cid
+
+
+def _with_cookie(request: Request, resp):
+    t = request.query_params.get("t")
+    from .intake import tokens
+    if tokens.customer_from(t):
+        resp.set_cookie(CUST_COOKIE, t, max_age=7 * 86400, httponly=True, samesite="lax")
+    return resp
+
+
+def _my_url(c: str, path: str = "/my") -> str:
+    return f"{path}?c={c}" if _dev_switch() else path
+
+
 @app.get("/my", response_class=HTMLResponse)
-def my_page(request: Request, c: str = "K04"):
+def my_page(request: Request, c: str = ""):
+    c = _who(request, c)
     cust = _cust_or_404(c)
     cat = Catalog()
     drafts = db.q("SELECT * FROM drafts WHERE customer_id=? AND status NOT IN ('已核准','已作廢') ORDER BY id DESC", (c,))
@@ -515,72 +606,78 @@ def my_page(request: Request, c: str = "K04"):
         o["lines"] = db.q("SELECT l.qty, p.name, p.unit, p.supplier FROM order_lines l JOIN products p ON p.id=l.product_id "
                           "WHERE l.order_id=?", (o["id"],))
     products = sorted(cat.products, key=lambda p: (p["category"], p["name"], p["id"]))
-    return render(request, "my.html", customers=_customers(), cust=cust, drafts=drafts, orders=orders, products=products)
+    return _with_cookie(request, render(request, "my.html", customers=_customers() if _dev_switch() else [], cust=cust,
+                                        drafts=drafts, orders=orders, products=products, dev_switch=_dev_switch()))
 
 
 def _my_do(c: str, fn) -> RedirectResponse:
     try:
         fn()
     except workflow.WorkflowError as e:
-        return back(f"/my?c={c}", err=str(e))
-    return back(f"/my?c={c}", msg="已更新草稿；改好後請按「送出訂單」")
+        return back(_my_url(c), err=str(e))
+    return back(_my_url(c), msg="已更新草稿；改好後請按「送出訂單」")
 
 
 @app.post("/my/line")
-def my_line(c: str = Form(...), did: int = Form(...), lid: int = Form(...), qty: str = Form(""),
+def my_line(request: Request, c: str = Form(""), did: int = Form(...), lid: int = Form(...), qty: str = Form(""),
             product_id: str = Form(""), action: str = Form("save")):
+    c = _who(request, c)
     return _my_do(c, lambda: workflow.customer_edit_line(did, c, lid, qty=int(qty) if qty.strip().isdigit() else None,
                                                          product_id=product_id or None, remove=action == "remove"))
 
 
 @app.post("/my/add")
-def my_add(c: str = Form(...), did: int = Form(...), product_id: str = Form(...), qty: int = Form(...)):
+def my_add(request: Request, c: str = Form(""), did: int = Form(...), product_id: str = Form(...), qty: int = Form(...)):
+    c = _who(request, c)
     return _my_do(c, lambda: workflow.customer_add_line(did, c, product_id, qty))
 
 
 @app.post("/my/pickup")
-def my_pickup(c: str = Form(...), did: int = Form(...), pickup: str = Form(...)):
+def my_pickup(request: Request, c: str = Form(""), did: int = Form(...), pickup: str = Form(...)):
+    c = _who(request, c)
     return _my_do(c, lambda: workflow.customer_set_pickup(did, c, date.fromisoformat(pickup).isoformat()))
 
 
 @app.post("/my/submit")
-def my_submit(c: str = Form(...), did: int = Form(...)):
+def my_submit(request: Request, c: str = Form(""), did: int = Form(...)):
+    c = _who(request, c)
     try:
         workflow.customer_submit(did, c)
     except workflow.WorkflowError as e:
-        return back(f"/my?c={c}", err=str(e))
-    return back(f"/my?c={c}", msg="已送出！何小姐確認後會通知您訂單成立")
+        return back(_my_url(c), err=str(e))
+    return back(_my_url(c), msg="已送出！何小姐確認後會通知您訂單成立")
 
 
 @app.post("/form/reschedule")
-def form_reschedule(request: Request, c: str = Form(...), order_id: str = Form(...), new_date: str = Form(...)):
+def form_reschedule(request: Request, c: str = Form(""), order_id: str = Form(...), new_date: str = Form(...)):
+    c = _who(request, c)
     o = db.q1("SELECT * FROM orders WHERE id=? AND customer_id=?", (order_id, c))
     if not o:  # 客戶只看得到自己的單；改成別人的單號會被拒絕 (spec 6.3)
-        return back(f"/my?c={c}", err="找不到這張訂單")
+        return back(_my_url(c), err="找不到這張訂單")
     with db.tx() as cx:
         cx.execute("INSERT INTO reschedules(order_id,old_date,new_date,status,reason,created_at) VALUES (?,?,?,?,?,?)",
                    (order_id, o["pickup_date"], new_date, "申請中", "客戶從表單申請", db.now_iso()))
     notify.notify(f"resched:{order_id}:{new_date}", "客戶改期", "需處理", f"{order_id} 客戶申請改到 {new_date}",
                   "核准前照原日期計算。", "/reschedules")
-    return back(f"/my?c={c}", msg="已送出改期申請，等何小姐確認", embed=_embed(request))
+    return back(_my_url(c), msg="已送出改期申請，等何小姐確認", embed=_embed(request))
 
 
 @app.post("/form")
 async def form_submit(request: Request):
     form = await request.form()
-    c = form.get("c")
+    c = _who(request, form.get("c"))
     pids, qtys = form.getlist("pid"), form.getlist("qty")
     merged: dict[str, int] = {}
     for pid, q in zip(pids, qtys):
         if pid and str(q).isdigit() and int(q) > 0:
             merged[pid] = merged.get(pid, 0) + int(q)
     if not merged:
-        return back(f"/form?c={c}", err="請至少加入一項商品", embed=_embed(request))
+        return back(_my_url(c, "/form"), err="請至少加入一項商品", embed=_embed(request))
     if not form.get("pickup"):
-        return back(f"/form?c={c}", err="請選取貨日", embed=_embed(request))
+        return back(_my_url(c, "/form"), err="請選取貨日", embed=_embed(request))
     did = workflow.create_form_draft(c, list(merged.items()), form.get("pickup"))
     pipeline.send_out(c, "text", "已收到您的訂單，何小姐確認後會通知您。可以在「我的訂單」查看。")
-    return back(f"/my?c={c}", msg=f"已送出，等何小姐確認（草稿 #{did}）", embed=_embed(request))
+    return back(_my_url(c), msg=f"已送出，等何小姐確認（草稿 #{did}）", embed=_embed(request))
 
 
 # ---------------- developer panel ----------------
@@ -635,5 +732,7 @@ from . import web_ops  # noqa: E402  (routes for chapters 2, 4, 5, 7–20)
 
 app.include_router(web_ops.router)
 from . import tour  # noqa: E402  (驗收導覽)
+from . import line as line_mod  # noqa: E402  (LINE 官方帳號)
 
 app.include_router(tour.router)
+app.include_router(line_mod.router)

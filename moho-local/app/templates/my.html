@@ -2,10 +2,10 @@
 {% block title %}我的訂單 · {{ cust.name }}{% endblock %}
 {% block mainclass %}formpage{% endblock %}
 {% block content %}
-<div class="devbar">開發模式：切換客戶身分（正式版用 LINE 登入綁定，只看得到自己的單）
+{% if dev_switch %}<div class="devbar">開發模式：切換客戶身分（正式版由 LINE 傳來的專屬連結決定是誰，只看得到自己的單；連線設定頁可關閉）
   <select onchange="location.href='/my?c='+this.value">{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == cust.id }}>{{ c.name }}</option>{% endfor %}</select>
   <a href="/sim?c={{ cust.id }}">← 回到 LINE 對話</a>
-</div>
+</div>{% endif %}
 
 <div class="mobile">
   <div class="m-head">睦和素食商行・我的訂單<small>{{ cust.name }}</small></div>

@@ -2,9 +2,9 @@
 {% block title %}手機表單 · {{ cust.name }}{% endblock %}
 {% block mainclass %}formpage{% endblock %}
 {% block content %}
-<div class="devbar">開發模式：切換客戶身分（正式版用 LINE 登入綁定）
+{% if dev_switch %}<div class="devbar">開發模式：切換客戶身分（正式版由 LINE 傳來的專屬連結決定是誰；連線設定頁可關閉）
   <select onchange="location.href='/form?c='+this.value">{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id == cust.id }}>{{ c.name }}</option>{% endfor %}</select>
-</div>
+</div>{% endif %}
 <div class="mobile">
   <div class="m-head">睦和素食商行・下單<small>{{ cust.name }}</small></div>
   <div class="m-body">
@@ -30,7 +30,7 @@
     </form>
   </div>
 </div>
-<p class="center"><a class="btn" href="/my?c={{ cust.id }}">我的訂單與草稿 →</a></p>
+<p class="center"><a class="btn" href="{{ '/my?c=' ~ cust.id if dev_switch else '/my' }}">我的訂單與草稿 →</a></p>
 <p class="hint center">規格書 6.2：只比對主檔品名、不設別名；先比「包含」，沒有結果再逐字比對（一半以上的字相符）。</p>
 {% endblock %}
 {% block scripts %}

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% block title %}客戶與常見錯字{% endblock %}
+{% block title %}客戶與 LINE 好友{% endblock %}
 {% block content %}
-<div class="pagehead"><h1>客戶與常見錯字</h1></div>
+<div class="pagehead"><h1>客戶與 LINE 好友</h1>
+  <span class="muted">客戶寫錯字的對應改在 <a href="/typos">常見錯字</a>（所有客戶共用）</span></div>
 <table class="tbl">
   <tr><th>代號</th><th>客戶</th><th>類型</th><th>交貨</th><th>慣用：冷凍品</th><th>豆製品</th><th>素三牲</th></tr>
   {% for c in customers %}
@@ -11,25 +12,22 @@
 </table>
 <p class="small muted">零售客人沒有慣用供應商，同名品每次都會問。</p>
 
-<h2 id="typos">常見錯字 <small class="muted">所有客戶共用，給 AI 參考</small></h2>
-<p class="hint">客戶寫什麼都由 AI 對回目前的品項：明顯打錯直接更正，有歧義就問客戶（規格書 6.6）。這張表只是提示 AI 常見的錯字，表上沒有的 AI 也會自己判斷。
-  <b>可能指兩個以上品項的寫法不能放</b>，例如「香菇」也可能是香菇丸或香菇素蠔油，存的時候系統會擋下來。</p>
-<div class="card typos">
-  {% for t in hints %}
-  <div class="row term" data-written="{{ t.written }}">
-    <form method="post" action="/terms/save" class="row">
-      <input type="hidden" name="old_written" value="{{ t.written }}">
-      <input name="written" value="{{ t.written }}" style="width:110px"> →
-      <select name="product_name">{% for n in names %}<option {{ 'selected' if n == t.product_name }}>{{ n }}</option>{% endfor %}</select>
-      <button class="btn small">改</button></form>
-    <form method="post" action="/terms/delete" class="inline" onsubmit="return confirm('刪除這個錯字？')">
-      <input type="hidden" name="written" value="{{ t.written }}">
-      <button class="btn small danger" title="刪除">刪除</button></form>
-  </div>
-  {% else %}<p class="muted">還沒有常見錯字</p>{% endfor %}
-  <form method="post" action="/terms/save" class="row term-add" style="margin-top:8px">
-    <input name="written" placeholder="客戶常打的錯字" style="width:110px" required> →
-    <select name="product_name">{% for n in names %}<option>{{ n }}</option>{% endfor %}</select>
-    <button class="btn small primary">新增</button></form>
-</div>
+<h2 id="line">LINE 好友 <small class="muted">加入官方帳號的人；何小姐指認是哪位客戶（店方決議）</small></h2>
+<p class="hint">客戶只要加好友。新好友先當零售客人，系統會通知您；如果是批發客戶，在這裡選是哪一家，之後他的訊息就算那位客戶
+  （用那位客戶的慣用供應商、只看得到那位客戶的單）。{% if not line_live %}<b>還沒設定 LINE 金鑰</b>，請到 <a href="/connect">連線設定</a>。{% endif %}</p>
+<table class="tbl">
+  <tr><th>LINE 名稱</th><th>加入時間</th><th>目前算是</th><th>指認</th></tr>
+  {% for f in friends %}
+  <tr data-uid="{{ f.user_id }}" class="{{ 'muted' if f.status != 'follow' }}">
+    <td>{% if f.picture_url %}<img src="{{ f.picture_url }}" alt="" style="width:24px;height:24px;border-radius:50%;vertical-align:middle"> {% endif %}<b>{{ f.display_name }}</b>
+      {% if f.status != 'follow' %}<span class="tag">已封鎖或刪除好友</span>{% endif %}</td>
+    <td class="small">{{ (f.followed_at or '')[5:16] }}</td>
+    <td>{% if f.staff_name %}店家人員：{{ f.staff_name }}{% elif f.cust_type == '零售' %}<span class="tag">零售</span> {{ f.cust_name }}（{{ f.customer_id }}）{% else %}<b>{{ f.cust_name }}</b>（{{ f.customer_id }}）{% endif %}</td>
+    <td>{% if not f.staff_name %}<form method="post" action="/line/bind" class="row"><input type="hidden" name="uid" value="{{ f.user_id }}">
+      <select name="customer_id"><option value="__retail__">零售客人</option>{% for c in wholesale %}<option value="{{ c.id }}" {{ 'selected' if c.id == f.customer_id }}>{{ c.name }}</option>{% endfor %}</select>
+      <button class="btn small primary">確定</button></form>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">還沒有人加官方帳號好友{% if not line_live %}（尚未設定 LINE）{% endif %}</td></tr>{% endfor %}
+</table>
+
 {% endblock %}

@@ -171,7 +171,7 @@ def build_confirmation(draft: dict, lines: list[dict]) -> dict:
             "title": title, "rows": rows,
             "note": (f"還有 {left} 項要請您選，選好後按「送出訂單」。" if left else
                      "內容正確請按「送出訂單」，何小姐確認後訂單才成立。"),
-            "link": {"label": "查看／修改草稿", "url": f"/my?c={cid}"},
+            "link": {"label": "查看／修改草稿", "url": f"/my?t={tokens.customer_token(cid)}"},
             "footer": [{"label": "送出訂單", "token": tokens.sign(dict(base, a="ok"))},
                        {"label": "我要修改", "token": tokens.sign(dict(base, a="modify"))}]}
 
@@ -329,6 +329,28 @@ def handle_postback(token: str, customer_id: str) -> str:
     return "不認得的按鈕。"
 
 
+def record_typo_suggestions(lines: list[dict]) -> int:
+    """客戶送出時，把被更正過的寫法累積成修正建議（店方決議 2026/12/4）：不記客戶，只記寫法、品名、次數。
+    相同、簡稱、已在常見錯字表上的不記；有沒有歧義留到何小姐看建議時再檢查。"""
+    hints = {r["written"]: r["product_name"] for r in db.q("SELECT * FROM typo_hints")}
+    ts, n = db.now_iso(), 0
+    with db.tx() as c:
+        for ln in active(lines):
+            name = ln["product_name"]
+            if not name or ln["level"] < 2 or {"跟上次一樣", "素三牲組數"} & set(ln["flags"]):
+                continue
+            w = clean(ln["product_text"])
+            if not w or w == clean(name) or hints.get(w) == name:
+                continue
+            c.execute("INSERT INTO typo_suggestions(written,product_name,count,first_seen,last_seen,example,status) "
+                      "VALUES (?,?,1,?,?,?,'待處理') ON CONFLICT(written,product_name) DO UPDATE SET count=count+1, "
+                      "last_seen=excluded.last_seen, example=excluded.example, "
+                      "status=CASE WHEN status='已忽略' THEN '已忽略' ELSE '待處理' END",
+                      (w, name, ts, ts, ln["evidence_quote"] or ln["product_text"]))
+            n += 1
+    return n
+
+
 def customer_confirmed(draft_id: int) -> None:
     draft = db.q1("SELECT * FROM drafts WHERE id=?", (draft_id,))
     lines = lines_of(draft_id)
@@ -339,6 +361,7 @@ def customer_confirmed(draft_id: int) -> None:
                       (ts, ts, draft_id))
         c.execute("UPDATE confirmations SET status='answered' WHERE draft_id=? AND status IN ('sent','timeout')",
                   (draft_id,))
+    record_typo_suggestions(lines)
     cust = db.q1("SELECT name FROM customers WHERE id=?", (draft["customer_id"],))
     notify.resolve(f"draft:{draft_id}:timeout")
     body = "客戶已補齊並送出訂單。"

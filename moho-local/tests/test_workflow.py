@@ -39,7 +39,8 @@ def test_ai_sends_draft_to_customer_and_owner_waits_for_submit():
     assert d["status"] == "已送確認"                          # AI 整理完就自動傳給客戶
     assert workflow.next_step(d, lines)[1] == "wait"
     payload = _card(d["id"])
-    assert payload["link"]["url"] == "/my?c=K04"
+    assert payload["link"]["url"].startswith("/my?t=")                  # 只有這位客戶能開的連結
+    assert tokens.customer_from(payload["link"]["url"].split("t=", 1)[1]) == "K04"
     row = next(r for r in payload["rows"] if r.get("options"))
     assert "收到" in workflow.handle_postback(row["options"][0]["token"], "K04")
     d = db.q1("SELECT * FROM drafts WHERE id=?", (d["id"],))

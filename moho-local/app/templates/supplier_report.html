@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回報交期・睦和素食商行</title><link rel="stylesheet" href="/static/app.css"></head>
+<body class="supplier">
+<main class="formpage"><div class="mobile">
+  <div class="m-head">睦和素食商行・回報交期{% if po %}<small>{{ po.supplier }}・採購單 {{ po.id }}</small>{% endif %}</div>
+  <div class="m-body">
+  {% if err %}<div class="flash err">⚠ {{ err }}</div>{% endif %}
+  {% if msg %}<div class="flash ok">✓ {{ msg }}</div>{% endif %}
+  {% if not po %}
+    <p>這個連結已經失效：採購單已全部到貨、結案或取消。如有問題請直接來電，謝謝。</p>
+  {% else %}
+    <p class="small">{{ po.contact }} 您好，交期有變動的話請在這裡告訴我們。不用登入；這個連結只對應這一張採購單。</p>
+    <table class="tbl small"><tr><th>品項</th><th>還沒交</th><th>原定到貨</th></tr>
+      {% for l in lines %}<tr><td>{{ l.name }}</td><td class="n">{{ (l.cases*l.case_qty - l.received_qty)|int }} {{ l.unit }}</td><td>{{ fmt_date(l.eta) }}</td></tr>{% endfor %}</table>
+    <form method="post" class="card" style="margin-top:10px">
+      <label>哪一項<select name="product_id"><option value="">整張單</option>{% for l in lines %}<option value="{{ l.product_id }}">{{ l.name }}</option>{% endfor %}</select></label>
+      <label>新的到貨日 <input type="date" name="new_eta" required></label>
+      <label>可以先送的數量（選填）<input type="number" name="first_qty" min="1" class="num"></label>
+      <label>先送的日期（選填）<input type="date" name="first_date"></label>
+      <label>原因或說明（選填）<input name="note" placeholder="例如：原料晚到"></label>
+      <button class="btn primary wide big">送出回報</button>
+    </form>
+    {% if sent %}<h3>已經回報過</h3><ul class="small">{% for r in sent %}<li>{{ r.created_at[5:16] }} 改到 {{ fmt_date(r.new_eta) }}{% if r.first_qty %}，先送 {{ r.first_qty|int }}（{{ fmt_date(r.first_date) }}）{% endif %}：{{ r.status }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  </div>
+</div></main></body></html>
