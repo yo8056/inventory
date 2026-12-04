@@ -82,7 +82,7 @@ def run() -> list[Check]:
             c.expect(l4["起司丸"]["product_id"] is None, "起司丸待問（太平洋沒做）")
             d6 = db.q1("SELECT * FROM drafts WHERE customer_id='K06'")
             l6 = {l["product_text"]: l for l in workflow.lines_of(d6["id"])}
-            c.expect(l6["香姑丸"]["product_name"] == "香菇丸" and l6["香姑丸"]["level"] == 2, "妙香「香姑丸」更正為香菇丸（等級 2）")
+            c.expect(l6["香姑丸"]["product_name"] == "香菇丸" and l6["香姑丸"]["level"] in (1, 2), "妙香「香姑丸」更正為香菇丸（常見錯字表或同音字）")
             sus = db.q1("SELECT 1 x FROM notifications WHERE kind='可疑訊息'")
             c.expect(bool(sus) and not db.q1("SELECT 1 x FROM orders WHERE discount>0"), "改價要求只保留原文、不執行")
         except Exception as e:  # noqa: BLE001

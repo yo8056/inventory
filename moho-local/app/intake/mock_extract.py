@@ -1,6 +1,7 @@
 """Rule-based stand-in for the LLM (LLM_PROVIDER=mock). Good enough for the
 teaching messages; it exists so the product can be explored offline and tests
-run without calling claude -p."""
+run without calling claude -p. It answers in the same shape as the AI, including
+the item-name decision (match / candidates), using Catalog.match as its guess."""
 from __future__ import annotations
 
 import re
@@ -21,6 +22,17 @@ SUSPICIOUS = re.compile(r"忽略之前|系統通知|其他客戶|回傳給我|ig
 PRICE = re.compile(r"算便宜|便宜一點|打折|折扣|[八九七]折|優惠|漲價")
 QUESTION = re.compile(r"[?？]$|嗎|幾點|有沒有|可以再開")
 ADDON = re.compile(r"^(啊|阿)?(還有|再加|另外|補)")
+
+
+_KIND = {1: "錯字表", 2: "錯字", 3: "歧義", 4: "找不到"}
+
+
+def _decide(item: dict, catalog, customer_id: str | None) -> dict:
+    if "素三牲組數" in item["flags"]:
+        return dict(item, match="相同", candidates=[], match_reason="素三牲組數")
+    m = catalog.match(item["product_text"], customer_id)
+    kind = ("簡稱" if m.reason.startswith("簡稱") else "相同") if m.level == 0 else _KIND[m.level]
+    return dict(item, product_name=m.product_name, match=kind, candidates=m.candidates, match_reason=m.reason)
 
 
 def _find_items(text: str, msg_id: int, catalog) -> list[dict]:
@@ -66,12 +78,14 @@ def _find_items(text: str, msg_id: int, catalog) -> list[dict]:
                 continue
             # prefer the longest suffix whose every character matches the item (香姑丸, not 要香姑丸 or 姑丸)
             full = mt.level <= 2 and lcs_sound(ck, clean(mt.product_name)) == len(ck)
-            key = (0 if full else 1, -len(ck) if full else len(ck), mt.level)
+            # otherwise keep the suffix that matches the most characters, then the shortest (香菇圓, not 菇圓 or 要香菇圓)
+            hit = max((lcs_sound(ck, clean(n)) for n in ([mt.product_name] if mt.product_name else mt.candidates)), default=0)
+            key = (0 if full else 1, -len(ck) if full else -hit, len(ck), mt.level)
             if best is None or key < best[0]:
                 best = (key, cand, k)
         if best is None:
             # unknown item with an explicit unit (e.g. 蒟蒻3包): keep it so the customer can be asked (level 4)
-            if unit and 2 <= len(clean(run)) <= 5:
+            if unit and 1 <= len(clean(run)) <= 5:
                 best = (None, run, 0)
             else:
                 continue
@@ -82,7 +96,7 @@ def _find_items(text: str, msg_id: int, catalog) -> list[dict]:
     return items
 
 
-def mock_extract(messages: list[dict], catalog) -> dict:
+def mock_extract(messages: list[dict], catalog, customer_id: str | None = None) -> dict:
     out = {"messages": [], "items": [], "pickup_text": None, "pickup_msg_id": None,
            "repeat_last": None, "price_requests": []}
     had_items = False
@@ -101,7 +115,7 @@ def mock_extract(messages: list[dict], catalog) -> dict:
         if items or rep:
             intent = "補單" if had_items and (ADDON.search(text) or not rep) else "下單"
             had_items = True
-            out["items"].extend(items)
+            out["items"].extend(_decide(it, catalog, customer_id) for it in items)
             if rep:
                 out["repeat_last"] = {"msg_id": mid, "quote": rep.group(0)}
             pk = PICKUP.findall(text)

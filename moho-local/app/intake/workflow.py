@@ -333,28 +333,15 @@ def customer_confirmed(draft_id: int) -> None:
     draft = db.q1("SELECT * FROM drafts WHERE id=?", (draft_id,))
     lines = lines_of(draft_id)
     ts = db.now_iso()
-    learned = []
     with db.tx() as c:
         if draft["status"] != "已核准":
             c.execute("UPDATE drafts SET status='客戶已確認', submitted_at=?, edited_by_store=0, updated_at=? WHERE id=?",
                       (ts, ts, draft_id))
         c.execute("UPDATE confirmations SET status='answered' WHERE draft_id=? AND status IN ('sent','timeout')",
                   (draft_id,))
-        for ln in active(lines):
-            if not ln["product_name"] or ln["level"] < 2 or ln["answered_by"] == "store":
-                continue
-            if "跟上次一樣" in ln["flags"] or "素三牲組數" in ln["flags"]:
-                continue
-            w = clean(ln["product_text"])
-            if w and w != clean(ln["product_name"]):
-                c.execute("INSERT INTO term_map(customer_id,written,product_name,confirmed_at,draft_id) VALUES (?,?,?,?,?)"
-                          " ON CONFLICT(customer_id,written) DO UPDATE SET product_name=excluded.product_name,"
-                          " confirmed_at=excluded.confirmed_at, draft_id=excluded.draft_id",
-                          (draft["customer_id"], w, ln["product_name"], ts, draft_id))
-                learned.append(f"「{ln['product_text']}」→ {ln['product_name']}")
     cust = db.q1("SELECT name FROM customers WHERE id=?", (draft["customer_id"],))
     notify.resolve(f"draft:{draft_id}:timeout")
-    body = "客戶已補齊並送出訂單。" + (f"記住寫法：{'、'.join(learned)}。" if learned else "")
+    body = "客戶已補齊並送出訂單。"
     if draft["status"] == "已核准":
         notify.notify(f"draft:{draft_id}:confirmed", "客戶已確認", "資訊", f"{cust['name']} 確認了訂單 {draft['order_id']}",
                       body, f"/drafts/{draft_id}")

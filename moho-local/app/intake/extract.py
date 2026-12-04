@@ -58,11 +58,39 @@ def _apply_product(line: dict, product: dict | None, cat: Catalog, customer_id: 
     line["issues"] = issues
 
 
+def ai_decision(it: dict, cat: Catalog, terms: dict[str, str]) -> tuple[str | None, int, str, list[str]]:
+    """店方決議（2026/12/3）：品名由 AI 判斷。明顯打錯直接更正、有歧義問客戶。
+    程式只守住：品名一定在主檔裡；AI 說有歧義就不能自己帶入。回傳 (品名, 等級, 依據, 候選)。
+    等級沿用 6.6：0 相同或簡稱、1 依常見錯字表、2 錯字已更正、3 有多個可能、4 主檔找不到。"""
+    text = clean(it.get("product_text") or "")
+    kind = it.get("match") or ""
+    why = (it.get("match_reason") or "").strip()
+    name = it.get("product_name") if it.get("product_name") in cat.by_name else None
+    cands = []
+    for n in ([it.get("product_name")] if kind in ("歧義", "找不到") else []) + list(it.get("candidates") or []):
+        if n in cat.by_name and n not in cands:
+            cands.append(n)
+    if kind in ("歧義", "找不到"):
+        name = None
+    if not name:
+        level = 3 if len(cands) >= 2 or kind == "歧義" else 4
+        head = "AI 判斷有多個可能" if level == 3 else "AI 在主檔找不到"
+        return None, level, f"{head}：{why}" if why else head, cands[:4]
+    if text == clean(name):
+        return name, 0, "與主檔品名相同", []
+    if terms.get(text) == name:
+        return name, 1, f"常見錯字表：「{it.get('product_text')}」是「{name}」", []
+    if kind == "簡稱":
+        return name, 0, f"簡稱：{why}" if why else "簡稱", []
+    return name, 2, f"AI 更正錯字：{why}" if why else f"AI 更正為「{name}」", []
+
+
 def build(result: dict, msgs: dict[int, dict], customer_id: str, cat: Catalog,
           prev_lines: list[dict]) -> dict:
     """Return {'lines', 'notes', 'pickup_text', 'pickup_date', 'pickup_issue', 'intents', 'suspicious'}."""
     lines: list[dict] = []
     notes: list[str] = []
+    terms = cat.valid_hints()
     for it in result.get("items", []):
         mid = it.get("evidence_msg_id")
         quote = it.get("evidence_quote") or ""
@@ -86,8 +114,8 @@ def build(result: dict, msgs: dict[int, dict], customer_id: str, cat: Catalog,
                 _apply_product(ln, None, cat, customer_id)
                 lines.append(ln)
             continue
-        m = cat.match(base["product_text"], customer_id, it.get("product_name"))
-        ln = dict(base, product_name=m.product_name, level=m.level, level_reason=m.reason, candidates=m.candidates)
+        name, level, reason, cands = ai_decision(it, cat, terms)
+        ln = dict(base, product_name=name, level=level, level_reason=reason, candidates=cands)
         _apply_product(ln, None, cat, customer_id)
         lines.append(ln)
 
